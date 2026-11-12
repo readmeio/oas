@@ -191,6 +191,12 @@ export function stripOrphanedIds(schema: unknown): void {
   visit(schema, true);
 }
 
+function fixServerList(servers: readonly unknown[], filePath: string): void {
+  servers.forEach(server => {
+    if (server && typeof server === 'object') fixServers(server, filePath);
+  });
+}
+
 /**
  * The bundler prefixes repeat refs under an inlined `$id` with a local path. Rewrite those refs, and
  * any `#/…` refs they share a `$id` with, as pointers from the document root, then remove those `$id`s.
@@ -337,7 +343,8 @@ export function fixOasRelativeServers(schema: APIDocument, filePath?: string): v
 }
 
 /**
- * Path items and webhook path items share a server list at the path and at each operation.
+ * Path items and webhook path items share a server list at the path, at each fixed-method
+ * operation (including the OpenAPI 3.2 `query` method), and within `additionalOperations`.
  */
 function fixServersInPathItems(schemaElement: object | undefined, filePath: string): void {
   if (!schemaElement) return;
@@ -356,9 +363,7 @@ function fixServersInPathItems(schemaElement: object | undefined, filePath: stri
        * @see {@link https://spec.openapis.org/oas/v3.2.0.html#path-item-object}
        */
       if (opItem === 'servers' && Array.isArray(pathItemElement)) {
-        pathItemElement.forEach(server => {
-          if (server && typeof server === 'object') fixServers(server, filePath);
-        });
+        fixServerList(pathItemElement, filePath);
         return;
       }
 
@@ -375,10 +380,24 @@ function fixServersInPathItems(schemaElement: object | undefined, filePath: stri
         'servers' in pathItemElement &&
         Array.isArray(pathItemElement.servers)
       ) {
-        pathItemElement.servers.forEach(server => {
-          if (server && typeof server === 'object') fixServers(server, filePath);
-        });
+        fixServerList(pathItemElement.servers, filePath);
+        return;
       }
+
+      /**
+       * Servers are at the `OperationObject` level within an OpenAPI 3.2 `additionalOperations` map.
+       *
+       * @see {@link https://spec.openapis.org/oas/v3.2.0.html#path-item-object}
+       */
+      if (opItem !== 'additionalOperations' || typeof pathItemElement !== 'object') {
+        return;
+      }
+
+      Object.values(pathItemElement).forEach(operation => {
+        if (operation && typeof operation === 'object' && 'servers' in operation && Array.isArray(operation.servers)) {
+          fixServerList(operation.servers, filePath);
+        }
+      });
     });
   });
 }
