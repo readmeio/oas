@@ -3211,6 +3211,76 @@ describe('.getParametersAsJSONSchema()', () => {
       await expect(schemas?.map(schema => schema.schema)).toBeValidJSONSchemas();
     });
 
+    describe('closed `querystring` schemas in metadata', () => {
+      const closedSearch = {
+        type: 'object',
+        required: ['term'],
+        properties: { term: { type: 'string' }, limit: { type: 'integer' } },
+        additionalProperties: false,
+        unevaluatedProperties: false,
+        propertyNames: { enum: ['term', 'limit'] },
+        maxProperties: 2,
+      };
+
+      const keyRestrictingKeywords = /"(additionalProperties|unevaluatedProperties|propertyNames|maxProperties)"/;
+
+      function searchApi(schema: Record<string, unknown>) {
+        return initQuerystringApi(
+          '3.2.0',
+          {
+            parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+            get: {
+              parameters: [
+                { name: 'search', in: 'querystring', content: { 'application/x-www-form-urlencoded': { schema } } },
+                { name: 'X-Trace', in: 'header', schema: { type: 'string' } },
+              ],
+            },
+          },
+          { components: { schemas: { Search: closedSearch } } },
+        );
+      }
+
+      it.each([
+        ['an inline schema', closedSearch],
+        ['a `$ref` to a component', { $ref: '#/components/schemas/Search' }],
+      ])('should not let %s forbid path and header keys', async (_label, schema) => {
+        const oas = searchApi(schema);
+
+        // The standalone query group still describes the query object exactly as written.
+        const separate = oas.operation('/search', 'get').getParametersAsJSONSchema();
+
+        expect(JSON.stringify(separate?.find(group => group.type === 'query')?.schema)).toMatch(
+          /additionalProperties|\$ref/,
+        );
+
+        const schemas = oas.operation('/search', 'get').getParametersAsJSONSchema({ mergeIntoBodyAndMetadata: true });
+        const entries = schemas?.[0].schema.allOf as SchemaObject[];
+
+        expect(entries[0].required).toStrictEqual(['id']);
+        expect(entries[1]).not.toHaveProperty('$ref');
+        expect(entries[1].required).toStrictEqual(['term']);
+        expect(Object.keys(entries[1].properties ?? {})).toStrictEqual(['term', 'limit']);
+        expect(JSON.stringify(entries[1])).not.toMatch(keyRestrictingKeywords);
+        await expect(schemas?.map(group => group.schema)).toBeValidJSONSchemas();
+      });
+
+      it('should open closed `oneOf` branches of the query object', async () => {
+        const oas = searchApi({
+          oneOf: [
+            { type: 'object', properties: { term: { type: 'string' } }, additionalProperties: false },
+            { $ref: '#/components/schemas/Search' },
+          ],
+        });
+
+        const schemas = oas.operation('/search', 'get').getParametersAsJSONSchema({ mergeIntoBodyAndMetadata: true });
+        const entries = schemas?.[0].schema.allOf as SchemaObject[];
+
+        expect(entries[1].oneOf).toHaveLength(2);
+        expect(JSON.stringify(entries[1])).not.toMatch(keyRestrictingKeywords);
+        await expect(schemas?.map(group => group.schema)).toBeValidJSONSchemas();
+      });
+    });
+
     it('lets an operation `querystring` replace the path item parameter of the same name', () => {
       const oas = initQuerystringApi('3.2.0', {
         parameters: [

@@ -52,6 +52,62 @@ function withDescription(schema: SchemaObject, param: ParameterObject): SchemaOb
 }
 
 /**
+ * Keywords that limit which keys an object may have. In a merged `metadata` schema every group
+ * sits in one `allOf`, so these would also apply to path, header, and cookie keys.
+ */
+const KEY_RESTRICTING_KEYWORDS = [
+  'additionalProperties',
+  'maxProperties',
+  'minProperties',
+  'propertyNames',
+  'unevaluatedProperties',
+] as const;
+
+/**
+ * Copy of a `querystring` schema that can share an object with other metadata groups: a top-level
+ * `$ref` is resolved and the key-restricting keywords are dropped, here and in each `allOf`,
+ * `anyOf`, and `oneOf` branch. Property schemas are left alone.
+ */
+function openQuerystringSchema(
+  schema: SchemaObject,
+  api: OpenAPIDocument,
+  seenRefs: Set<string> = new Set<string>(),
+): SchemaObject {
+  if (!schema || typeof schema !== 'object' || Array.isArray(schema)) {
+    return schema;
+  }
+
+  let opened: SchemaObject = schema;
+  if (isRef(schema)) {
+    const { $ref, ...siblings } = schema as SchemaObject & { $ref: string };
+    const resolved = dereferenceRef(schema, api, seenRefs);
+    if (isRef(resolved)) {
+      // Circular or unresolvable: leave the pointer in place.
+      return schema;
+    }
+
+    opened = { ...cloneObject(resolved as SchemaObject), ...siblings };
+  } else {
+    opened = { ...schema };
+  }
+
+  for (const keyword of KEY_RESTRICTING_KEYWORDS) {
+    delete (opened as Record<string, unknown>)[keyword];
+  }
+
+  for (const combinator of ['allOf', 'anyOf', 'oneOf'] as const) {
+    const branches = opened[combinator];
+    if (Array.isArray(branches)) {
+      opened[combinator] = branches.map(branch =>
+        openQuerystringSchema(branch as SchemaObject, api, new Set(seenRefs)),
+      );
+    }
+  }
+
+  return opened;
+}
+
+/**
  * The order of this object determines how they will be sorted in the compiled JSON Schema
  * representation.
  *
@@ -227,13 +283,21 @@ export function getParametersAsJSONSchema(
    * JSON Schema for one parameter, or undefined if it has none. `location` is the JSON Pointer
    * where defaults are read from.
    */
-  function parameterSchema(param: ParameterObject, group: string, location: string): SchemaObject | undefined {
+  function parameterSchema(
+    param: ParameterObject,
+    group: string,
+    location: string,
+    prepare?: (schema: SchemaObject) => SchemaObject,
+  ): SchemaObject | undefined {
     const source = parameterSourceSchema(param);
     if (!source) {
       return undefined;
     }
 
-    const schema = schemaObject(cloneObject(source));
+    let schema = schemaObject(cloneObject(source));
+    if (prepare) {
+      schema = schemaObject(prepare(schema));
+    }
     if (param.example !== undefined) {
       // `example` can be present outside of the `schema` block so if it's there we should pull it
       // in so it can be handled and returned if it's valid.
@@ -259,9 +323,17 @@ export function getParametersAsJSONSchema(
   /**
    * An OpenAPI 3.2 form-urlencoded `querystring` parameter is the query object itself: its content
    * schema becomes the `query` group as-is and its `name` is never a property.
+   *
+   * When the groups are merged into `metadata`, the schema is opened first (see
+   * `openQuerystringSchema`) so a closed query object does not forbid path, header, or cookie keys.
    */
   function transformQuerystring(param: ParameterObject): SchemaWrapper | null {
-    const schema = parameterSchema(param, 'query', '');
+    const schema = parameterSchema(
+      param,
+      'query',
+      '',
+      opts?.mergeIntoBodyAndMetadata ? source => openQuerystringSchema(source, api) : undefined,
+    );
 
     // As with request bodies, an empty schema isn't worth returning.
     if (!schema || isPrimitive(schema) || !Object.keys(schema).length) {
