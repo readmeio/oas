@@ -1,4 +1,4 @@
-import type { OASDocument } from '../types.js';
+import type { OpenAPIDocument } from '../types.js';
 import type { OperationScope } from './scope.js';
 import type { AnalyzerQuery, OASAnalysis } from './types.js';
 
@@ -38,7 +38,7 @@ import { computeOperationScope, computeWebhookScope, isPointerInScope } from './
  *
  */
 async function buildAnalysis(
-  definition: OASDocument,
+  definition: OpenAPIDocument,
   query?: AnalyzerQuery[],
   scope?: OperationScope,
 ): Promise<OASAnalysis> {
@@ -192,7 +192,7 @@ async function buildAnalysis(
  * feature uses it may contain or utilize.
  *
  */
-export async function analyzer(definition: OASDocument, query?: AnalyzerQuery[]): Promise<OASAnalysis> {
+export async function analyzer(definition: OpenAPIDocument, query?: AnalyzerQuery[]): Promise<OASAnalysis> {
   return buildAnalysis(definition, query);
 }
 
@@ -206,7 +206,7 @@ export async function analyzer(definition: OASDocument, query?: AnalyzerQuery[])
  *
  */
 export async function analyzeOperation(
-  definition: OASDocument,
+  definition: OpenAPIDocument,
   {
     path,
     method,
@@ -229,7 +229,7 @@ export async function analyzeOperation(
  * @see {@link analyzeOperation}
  */
 export async function analyzeWebhookOperation(
-  definition: OASDocument,
+  definition: OpenAPIDocument,
   {
     webhookName,
     method,

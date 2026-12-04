@@ -1,4 +1,4 @@
-import type { OASDocument } from '../types.js';
+import type { OpenAPIDocument } from '../types.js';
 import type { ParserOptions } from '@readme/openapi-parser';
 
 import { dereference } from '@readme/openapi-parser';
@@ -31,7 +31,7 @@ function getDereferencingOptions(circularRefs: Set<string>): Pick<ParserOptions,
 }
 
 interface DereferenceOasResult {
-  api: OASDocument;
+  api: OpenAPIDocument;
   circularRefs: string[];
 }
 
@@ -46,9 +46,9 @@ interface DereferenceOasState {
   result?: DereferenceOasResult;
 }
 
-const dereferenceStates = new WeakMap<OASDocument, DereferenceOasState>();
+const dereferenceStates = new WeakMap<OpenAPIDocument, DereferenceOasState>();
 
-function getDereferenceState(definition: OASDocument): DereferenceOasState {
+function getDereferenceState(definition: OpenAPIDocument): DereferenceOasState {
   let state = dereferenceStates.get(definition);
   if (!state) {
     state = {
@@ -69,7 +69,7 @@ function getDereferenceState(definition: OASDocument): DereferenceOasState {
  *
  */
 export async function dereferenceOas(
-  definition: OASDocument,
+  definition: OpenAPIDocument,
   opts?: {
     /**
      * A callback method can be supplied to be called when dereferencing is complete. Used for
@@ -98,8 +98,8 @@ export async function dereferenceOas(
   const dereferencingOptions = getDereferencingOptions(circularRefs);
   const { promises } = state;
 
-  return dereference<OASDocument>(definition, dereferencingOptions)
-    .then((dereferenced: OASDocument) => {
+  return dereference<OpenAPIDocument>(definition, dereferencingOptions)
+    .then((dereferenced: OpenAPIDocument) => {
       const result: DereferenceOasResult = {
         api: dereferenced,
         circularRefs: [...circularRefs],
@@ -144,7 +144,7 @@ export async function dereferenceOas(
  *
  * @param definition An OpenAPI definition to dereference.
  */
-export function dereferenceOasShared(definition: OASDocument): Promise<DereferenceOasResult> {
+export function dereferenceOasShared(definition: OpenAPIDocument): Promise<DereferenceOasResult> {
   let clone = sharedClones.get(definition);
   if (!clone) {
     clone = structuredClone(definition);
@@ -154,4 +154,4 @@ export function dereferenceOasShared(definition: OASDocument): Promise<Dereferen
   return dereferenceOas(clone);
 }
 
-const sharedClones = new WeakMap<OASDocument, OASDocument>();
+const sharedClones = new WeakMap<OpenAPIDocument, OpenAPIDocument>();

@@ -1,5 +1,5 @@
 import type {
-  OASDocument,
+  OpenAPIDocument,
   OperationObject,
   PathItemObject,
   PathsObject,
@@ -475,7 +475,7 @@ export function generatePathMatches(paths: PathsObject, pathName: string, origin
 export function filterPathMethods(
   pathMatches: PathItemMatch[],
   targetMethod: string,
-  definition: OASDocument,
+  definition: OpenAPIDocument,
 ): OperationMatch[] {
   return pathMatches.flatMap(pathMatch => {
     const found = findPathItemOperation(pathMatch.operation, definition, targetMethod);

@@ -1,4 +1,4 @@
-import type { OASDocument, PathItemObject } from '../../types.js';
+import type { OpenAPIDocument, PathItemObject } from '../../types.js';
 import type { OperationScope } from '../scope.js';
 import type { JSONPathResult } from '../util.js';
 
@@ -31,7 +31,7 @@ function filterByScope(results: JSONPathResult[], scope?: OperationScope): JSONP
  * @see {@link https://spec.openapis.org/oas/v3.1.0.html#schema-object}
  * @see {@link https://spec.openapis.org/oas/v3.2.0.html#schema-object}
  */
-export function additionalProperties(definition: OASDocument, scope?: OperationScope): string[] {
+export function additionalProperties(definition: OpenAPIDocument, scope?: OperationScope): string[] {
   return filterByScope(queryCached(['$..additionalProperties'], definition), scope).map(res =>
     refizePointer(res.pointer),
   );
@@ -48,7 +48,7 @@ export function additionalProperties(definition: OASDocument, scope?: OperationS
  * @see {@link https://spec.openapis.org/oas/v3.1.0.html#callback-object}
  * @see {@link https://spec.openapis.org/oas/v3.2.0.html#callback-object}
  */
-export function callbacks(definition: OASDocument, scope?: OperationScope): string[] {
+export function callbacks(definition: OpenAPIDocument, scope?: OperationScope): string[] {
   const queries = [
     '$.components.callbacks',
     '$.paths.*[?(@.callbacks)].callbacks',
@@ -72,7 +72,7 @@ export function callbacks(definition: OASDocument, scope?: OperationScope): stri
  * @see {@link https://spec.openapis.org/oas/v3.1.0.html#schema-object}
  * @see {@link https://spec.openapis.org/oas/v3.2.0.html#schema-object}
  */
-export async function circularRefs(definition: OASDocument, scope?: OperationScope): Promise<string[]> {
+export async function circularRefs(definition: OpenAPIDocument, scope?: OperationScope): Promise<string[]> {
   // Dereferencing will update the passed in variable, which we don't want to do, so we
   // instantiated `Oas` with a clone.
   const { circularRefs: refs } = await dereferenceOas(structuredClone(definition));
@@ -89,7 +89,7 @@ export async function circularRefs(definition: OASDocument, scope?: OperationSco
  * @see {@link https://spec.openapis.org/oas/v3.1.0.html#path-item-object}
  * @see {@link https://spec.openapis.org/oas/v3.2.0.html#path-item-object}
  */
-export function commonParameters(definition: OASDocument, scope?: OperationScope): string[] {
+export function commonParameters(definition: OpenAPIDocument, scope?: OperationScope): string[] {
   return filterByScope(queryCached(['$..paths[*].parameters'], definition), scope).map(res =>
     refizePointer(res.pointer),
   );
@@ -102,7 +102,7 @@ export function commonParameters(definition: OASDocument, scope?: OperationScope
  * @see {@link https://spec.openapis.org/oas/v3.1.0.html#discriminator-object}
  * @see {@link https://spec.openapis.org/oas/v3.2.0.html#discriminator-object}
  */
-export function discriminators(definition: OASDocument, scope?: OperationScope): string[] {
+export function discriminators(definition: OpenAPIDocument, scope?: OperationScope): string[] {
   return filterByScope(queryCached(['$..discriminator'], definition), scope).map(res => refizePointer(res.pointer));
 }
 
@@ -113,7 +113,7 @@ export function discriminators(definition: OASDocument, scope?: OperationScope):
  * @see {@link https://spec.openapis.org/oas/v3.1.0.html#link-object}
  * @see {@link https://spec.openapis.org/oas/v3.2.0.html#link-object}
  */
-export function links(definition: OASDocument, scope?: OperationScope): string[] {
+export function links(definition: OpenAPIDocument, scope?: OperationScope): string[] {
   return filterByScope(queryCached(['$.components.links', '$.paths..responses.*.links'], definition), scope).map(res =>
     refizePointer(res.pointer),
   );
@@ -127,7 +127,7 @@ export function links(definition: OASDocument, scope?: OperationScope): string[]
  * @see {@link https://spec.openapis.org/oas/v3.1.0.html#request-body-object}
  * @see {@link https://spec.openapis.org/oas/v3.2.0.html#request-body-object}
  */
-export function mediaTypes(definition: OASDocument, scope?: OperationScope): string[] {
+export function mediaTypes(definition: OpenAPIDocument, scope?: OperationScope): string[] {
   const results = Array.from(
     new Set(
       filterByScope(
@@ -160,7 +160,7 @@ export function mediaTypes(definition: OASDocument, scope?: OperationScope): str
  * @see {@link https://spec.openapis.org/oas/v3.1.0.html#parameter-object}
  * @see {@link https://spec.openapis.org/oas/v3.2.0.html#parameter-object}
  */
-export function parameterSerialization(definition: OASDocument, scope?: OperationScope): string[] {
+export function parameterSerialization(definition: OpenAPIDocument, scope?: OperationScope): string[] {
   return filterByScope(queryCached(['$..parameters[*].style^'], definition), scope).map(res =>
     refizePointer(res.pointer),
   );
@@ -173,7 +173,7 @@ export function parameterSerialization(definition: OASDocument, scope?: Operatio
  * @see {@link https://spec.openapis.org/oas/v3.1.0.html#schema-object}
  * @see {@link https://spec.openapis.org/oas/v3.2.0.html#schema-object}
  */
-export function polymorphism(definition: OASDocument, scope?: OperationScope): string[] {
+export function polymorphism(definition: OpenAPIDocument, scope?: OperationScope): string[] {
   const results = Array.from(
     new Set(
       filterByScope(queryCached(['$..allOf^', '$..anyOf^', '$..oneOf^'], definition), scope).map(res =>
@@ -190,7 +190,7 @@ export function polymorphism(definition: OASDocument, scope?: OperationScope): s
  * Determine if a given API definition utilizes `$ref` pointers.
  *
  */
-export function references(definition: OASDocument, scope?: OperationScope): string[] {
+export function references(definition: OpenAPIDocument, scope?: OperationScope): string[] {
   return filterByScope(queryCached(['$..$ref^'], definition), scope).map(res => refizePointer(res.pointer));
 }
 
@@ -201,7 +201,7 @@ export function references(definition: OASDocument, scope?: OperationScope): str
  * @see {@link https://spec.openapis.org/oas/v3.1.0.html#security-scheme-object}
  * @see {@link https://spec.openapis.org/oas/v3.2.0.html#security-scheme-object}
  */
-export function securityTypes(definition: OASDocument, scope?: OperationScope): string[] {
+export function securityTypes(definition: OpenAPIDocument, scope?: OperationScope): string[] {
   return Array.from(
     new Set(
       filterByScope(queryCached(['$.components.securitySchemes..type'], definition), scope).map(
@@ -221,7 +221,7 @@ export function securityTypes(definition: OASDocument, scope?: OperationScope): 
  * @see {@link https://spec.openapis.org/oas/v3.1.0.html#server-variable-object}
  * @see {@link https://spec.openapis.org/oas/v3.2.0.html#server-variable-object}
  */
-export function serverVariables(definition: OASDocument): string[] {
+export function serverVariables(definition: OpenAPIDocument): string[] {
   return queryCached(['$.servers..variables^'], definition).map(res => refizePointer(res.pointer));
 }
 
@@ -236,7 +236,7 @@ export function serverVariables(definition: OASDocument): string[] {
  */
 function countPathItemOperations(
   pathItem: PathItemObject,
-  definition: OASDocument,
+  definition: OpenAPIDocument,
   seenRefs: Set<string> = new Set(),
   seenMethods: Set<string> = new Set(),
 ): number {
@@ -287,7 +287,7 @@ function countPathItemOperations(
  * @see {@link https://spec.openapis.org/oas/v3.2.0.html#operation-object}
  * @see {@link https://spec.openapis.org/oas/v3.2.0.html#path-item-object}
  */
-export function totalOperations(definition: OASDocument): number {
+export function totalOperations(definition: OpenAPIDocument): number {
   const results = queryCached(['$..paths[*]'], definition);
   if (!isOpenAPI32(definition)) {
     return results.flatMap(res => Object.keys(res.value)).length;
@@ -309,7 +309,7 @@ export function totalOperations(definition: OASDocument): number {
  * @see {@link https://spec.openapis.org/oas/v3.1.0.html#oasWebhooks}
  * @see {@link https://spec.openapis.org/oas/v3.2.0.html#oas-webhooks}
  */
-export function webhooks(definition: OASDocument, scope?: OperationScope): string[] {
+export function webhooks(definition: OpenAPIDocument, scope?: OperationScope): string[] {
   const results = queryCached(['$.webhooks[*]'], definition);
   if (!scope) {
     return results.map(res => refizePointer(res.pointer));
@@ -332,7 +332,7 @@ export function webhooks(definition: OASDocument, scope?: OperationScope): strin
  * @see {@link https://spec.openapis.org/oas/v3.1.0.html#media-type-object}
  * @see {@link https://spec.openapis.org/oas/v3.2.0.html#media-type-object}
  */
-export function xmlRequests(definition: OASDocument, scope?: OperationScope): string[] {
+export function xmlRequests(definition: OpenAPIDocument, scope?: OperationScope): string[] {
   return filterByScope(
     queryCached(
       [
@@ -357,7 +357,7 @@ export function xmlRequests(definition: OASDocument, scope?: OperationScope): st
  * @see {@link https://spec.openapis.org/oas/v3.1.0.html#media-type-object}
  * @see {@link https://spec.openapis.org/oas/v3.2.0.html#media-type-object}
  */
-export function xmlResponses(definition: OASDocument, scope?: OperationScope): string[] {
+export function xmlResponses(definition: OpenAPIDocument, scope?: OperationScope): string[] {
   return filterByScope(
     queryCached(
       [
@@ -381,7 +381,7 @@ export function xmlResponses(definition: OASDocument, scope?: OperationScope): s
  * @see {@link https://spec.openapis.org/oas/v3.1.0.html#xml-object}
  * @see {@link https://spec.openapis.org/oas/v3.2.0.html#xml-object}
  */
-export function xmlSchemas(definition: OASDocument, scope?: OperationScope): string[] {
+export function xmlSchemas(definition: OpenAPIDocument, scope?: OperationScope): string[] {
   return filterByScope(
     queryCached(['$.components.schemas..xml^', '$..parameters..xml^', '$..requestBody..xml^'], definition),
     scope,

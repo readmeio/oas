@@ -1,4 +1,4 @@
-import type { OASDocument, OperationObject } from '../../types.js';
+import type { OpenAPIDocument, OperationObject } from '../../types.js';
 import type { MediaTypeExample } from './get-mediatype-examples.js';
 
 import { resolveMediaType } from '../../lib/media-type.js';
@@ -17,7 +17,7 @@ export interface RequestBodyExample {
  *
  * @param operation Operation to retrieve requestBody examples for.
  */
-export function getRequestBodyExamples(operation: OperationObject, definition: OASDocument): RequestBodyExample[] {
+export function getRequestBodyExamples(operation: OperationObject, definition: OpenAPIDocument): RequestBodyExample[] {
   let requestBody = operation.requestBody;
   if (!requestBody) {
     return [];

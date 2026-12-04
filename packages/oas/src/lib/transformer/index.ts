@@ -1,6 +1,6 @@
 import type {
   ComponentsObject,
-  OASDocument,
+  OpenAPIDocument,
   OperationObject,
   PathItemObject,
   SecurityRequirementObject,
@@ -28,7 +28,7 @@ interface OpenAPITransformerOptions {
  * `OpenAPIReducer`.
  */
 export class OpenAPITransformer {
-  private definition: OASDocument;
+  private definition: OpenAPIDocument;
 
   private readonly mode: 'prune' | 'reduce';
 
@@ -100,7 +100,7 @@ export class OpenAPITransformer {
    * @param definition OpenAPI definition to transform.
    * @param options Transformation mode.
    */
-  protected constructor(definition: OASDocument, options: OpenAPITransformerOptions) {
+  protected constructor(definition: OpenAPIDocument, options: OpenAPITransformerOptions) {
     this.definition = structuredClone(definition);
     this.mode = options.mode;
 
@@ -186,7 +186,7 @@ export class OpenAPITransformer {
   }
 
   /** Transform the OpenAPI definition according to the configured mode and selections. */
-  protected transform(): OASDocument {
+  protected transform(): OpenAPIDocument {
     if (!this.definition.openapi) {
       throw new Error('Sorry, only OpenAPI definitions are supported.');
     }

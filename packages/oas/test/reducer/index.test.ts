@@ -1,4 +1,4 @@
-import type { OAS31Document, OASDocument } from '../../src/types.js';
+import type { OAS31Document, OpenAPIDocument } from '../../src/types.js';
 
 import swagger from '@readme/oas-examples/2.0/json/petstore.json' with { type: 'json' };
 import parametersCommon from '@readme/oas-examples/3.0/json/parameters-common.json' with { type: 'json' };
@@ -32,18 +32,18 @@ expect.extend({ toBeAValidOpenAPIDefinition });
 
 describe('OpenAPIReducer', () => {
   it('should not do anything if no reducers are supplied', () => {
-    const reduced = OpenAPIReducer.init(petstore as OASDocument).reduce();
+    const reduced = OpenAPIReducer.init(petstore as OpenAPIDocument).reduce();
 
     expect(reduced).toStrictEqual(petstore);
   });
 
   it('should narrow whole path and webhook selections to individual operations', async () => {
-    const reducedPath = OpenAPIReducer.init(petstore as OASDocument)
+    const reducedPath = OpenAPIReducer.init(petstore as OpenAPIDocument)
       .byPath('/store/order/{orderId}')
       .byOperation('/store/order/{orderId}', 'get')
       .reduce();
 
-    const reducedWebhook = OpenAPIReducer.init(webhooks as OASDocument)
+    const reducedWebhook = OpenAPIReducer.init(webhooks as OpenAPIDocument)
       .byWebhook('newPet')
       .byWebhook('newPet', 'post')
       .reduce();
@@ -59,7 +59,7 @@ describe('OpenAPIReducer', () => {
   });
 
   it('should reduce webhooks within an OpenAPI 3.2 definition', async () => {
-    const reduced = OpenAPIReducer.init(webhooks32 as OASDocument)
+    const reduced = OpenAPIReducer.init(webhooks32 as OpenAPIDocument)
       .byWebhook('newPet', 'post')
       .reduce();
 
@@ -76,7 +76,7 @@ describe('OpenAPIReducer', () => {
 
   describe('.byTag()', () => {
     it('should reduce by the supplied tags', async () => {
-      const reduced = OpenAPIReducer.init(petstore as OASDocument)
+      const reduced = OpenAPIReducer.init(petstore as OpenAPIDocument)
         .byTag('Store')
         .reduce();
 
@@ -107,7 +107,7 @@ describe('OpenAPIReducer', () => {
     });
 
     it('should intersect tag and operation filters', async () => {
-      const reduced = OpenAPIReducer.init(petstore as OASDocument)
+      const reduced = OpenAPIReducer.init(petstore as OpenAPIDocument)
         .byTag('Store')
         .byOperation('/store/order', 'post')
         .byOperation('/pet', 'post')
@@ -122,7 +122,7 @@ describe('OpenAPIReducer', () => {
     });
 
     it('should remove common metadata when tag filtering removes every operation in a container', async () => {
-      const reduced = OpenAPIReducer.init(tagFilterCommonParameters as OASDocument)
+      const reduced = OpenAPIReducer.init(tagFilterCommonParameters as OpenAPIDocument)
         .byTag('internal')
         .reduce();
 
@@ -137,7 +137,7 @@ describe('OpenAPIReducer', () => {
     });
 
     it('should reduce by tags even with properties called `$ref` (that are not `$ref` pointers)', async () => {
-      const reduced = OpenAPIReducer.init(petstoreRefQuirks as OASDocument)
+      const reduced = OpenAPIReducer.init(petstoreRefQuirks as OpenAPIDocument)
         .byTag('store')
         .reduce();
       await expect(reduced).toBeAValidOpenAPIDefinition();
@@ -178,7 +178,7 @@ describe('OpenAPIReducer', () => {
     });
 
     it('should support reducing by tags that are only stored at the operation level', async () => {
-      const reduced = OpenAPIReducer.init(tagQuirks as OASDocument)
+      const reduced = OpenAPIReducer.init(tagQuirks as OpenAPIDocument)
         .byTag('commerce')
         .reduce();
       await expect(reduced).toBeAValidOpenAPIDefinition();
@@ -194,7 +194,7 @@ describe('OpenAPIReducer', () => {
     describe('error handling', () => {
       it('should throw an error if we end up with a definition that has no paths', () => {
         expect(() => {
-          OpenAPIReducer.init(petstore as OASDocument)
+          OpenAPIReducer.init(petstore as OpenAPIDocument)
             .byTag('unknownTag')
             .reduce();
         }).toThrow('All paths in the API definition were removed. Did you supply the right path name to reduce by?');
@@ -204,7 +204,7 @@ describe('OpenAPIReducer', () => {
 
   describe('.byOperation()', () => {
     it('should reduce by the supplied operation', async () => {
-      const reduced = OpenAPIReducer.init(petstore as OASDocument)
+      const reduced = OpenAPIReducer.init(petstore as OpenAPIDocument)
         .byOperation('/store/order/{orderId}', 'Get')
         .reduce();
 
@@ -225,7 +225,7 @@ describe('OpenAPIReducer', () => {
     });
 
     it('should retain path-level parameters that a selected operation `$ref`s', async () => {
-      const reduced = OpenAPIReducer.init(refPathItem as OASDocument)
+      const reduced = OpenAPIReducer.init(refPathItem as OpenAPIDocument)
         .byOperation('/stores', 'get')
         .reduce();
 
@@ -268,7 +268,7 @@ describe('OpenAPIReducer', () => {
         components: {
           parameters: { tenant, region, unused },
         },
-      } as OASDocument;
+      } as OpenAPIDocument;
 
       const reduced = OpenAPIReducer.init(spec).byOperation('/stores', 'get').reduce();
       await expect(reduced).toBeAValidOpenAPIDefinition();
@@ -279,7 +279,7 @@ describe('OpenAPIReducer', () => {
     });
 
     it('should retain operations referenced by a selected operation', async () => {
-      const reduced = OpenAPIReducer.init(refEndpointToEndpoint as OASDocument)
+      const reduced = OpenAPIReducer.init(refEndpointToEndpoint as OpenAPIDocument)
         .byOperation('/endpoint2', 'post')
         .reduce();
 
@@ -345,7 +345,7 @@ describe('OpenAPIReducer', () => {
             },
           },
         },
-      } as OASDocument;
+      } as OpenAPIDocument;
 
       const reduced = OpenAPIReducer.init(definition).byOperation('/a', 'get').reduce();
 
@@ -397,7 +397,7 @@ describe('OpenAPIReducer', () => {
             Pet: { type: 'object', properties: { name: { type: 'string' } } },
           },
         },
-      } as OASDocument;
+      } as OpenAPIDocument;
 
       const reduced = OpenAPIReducer.init(definition).byOperation('/pets/search', 'query').reduce();
 
@@ -448,7 +448,7 @@ describe('OpenAPIReducer', () => {
             },
           },
         },
-      } as OASDocument;
+      } as OpenAPIDocument;
 
       const reduced = OpenAPIReducer.init(definition).byOperation('/a', 'get').reduce();
 
@@ -715,7 +715,7 @@ describe('OpenAPIReducer', () => {
       // Path-only reduction keeps every webhook, so also select a different
       // method on `orderCreated`. `POST /orders` still `$ref`s `POST orderCreated`,
       // which must remain even though that method was not selected.
-      const reduced = OpenAPIReducer.init(refPathWebhook as OASDocument)
+      const reduced = OpenAPIReducer.init(refPathWebhook as OpenAPIDocument)
         .byOperation('/orders', 'post')
         .byWebhook('orderCreated', 'delete')
         .reduce();
@@ -739,7 +739,7 @@ describe('OpenAPIReducer', () => {
     });
 
     it('should handle path case insensitivity', async () => {
-      const reduced = OpenAPIReducer.init(petstore as OASDocument)
+      const reduced = OpenAPIReducer.init(petstore as OpenAPIDocument)
         .byOperation(
           '/store/ORDER/{orderId}', // The path URI is actually `/store/order/{orderId}`.
           'Get',
@@ -763,7 +763,7 @@ describe('OpenAPIReducer', () => {
     });
 
     it('should support reducing common parameters', async () => {
-      const reduced = OpenAPIReducer.init(parametersCommon as OASDocument)
+      const reduced = OpenAPIReducer.init(parametersCommon as OpenAPIDocument)
         .byOperation('/anything/{id}', 'get')
         .reduce();
       await expect(reduced).toBeAValidOpenAPIDefinition();
@@ -779,7 +779,7 @@ describe('OpenAPIReducer', () => {
     });
 
     it('should retain components referenced by $ref in path-level common parameters', async () => {
-      const spec: OASDocument = {
+      const spec: OpenAPIDocument = {
         openapi: '3.0.3',
         info: { title: 'Test', version: '1.0.0' },
         paths: {
@@ -805,7 +805,7 @@ describe('OpenAPIReducer', () => {
 
     describe('and we have circular references', () => {
       it('should preserve required data in a circular definition', async () => {
-        const reduced = OpenAPIReducer.init(circularPathSchema as OASDocument)
+        const reduced = OpenAPIReducer.init(circularPathSchema as OpenAPIDocument)
           .byOperation('/anything', 'get')
           .reduce();
 
@@ -825,7 +825,7 @@ describe('OpenAPIReducer', () => {
       });
 
       it('should preserved circular refs that are in use', async () => {
-        const reduced = OpenAPIReducer.init(circular as OASDocument)
+        const reduced = OpenAPIReducer.init(circular as OpenAPIDocument)
           .byOperation('/', 'get')
           .reduce();
 
@@ -843,7 +843,7 @@ describe('OpenAPIReducer', () => {
     describe('error handling', () => {
       it('should throw an error if we end up with a definition that has no paths', () => {
         expect(() => {
-          OpenAPIReducer.init(petstore as OASDocument)
+          OpenAPIReducer.init(petstore as OpenAPIDocument)
             .byOperation('/unknownPath', 'get')
             .reduce();
         }).toThrow('All paths in the API definition were removed. Did you supply the right path name to reduce by?');
@@ -853,7 +853,7 @@ describe('OpenAPIReducer', () => {
 
   describe('.byPath()', () => {
     it('should retain a Path Item that a selected path `$ref`s', async () => {
-      const reduced = OpenAPIReducer.init(refPathItem as OASDocument)
+      const reduced = OpenAPIReducer.init(refPathItem as OpenAPIDocument)
         .byPath('/animals')
         .reduce();
 
@@ -863,7 +863,7 @@ describe('OpenAPIReducer', () => {
       }
 
       expect(reduced.paths?.['/animals']).toStrictEqual({ $ref: '#/paths/~1pets' });
-      expect(reduced.paths?.['/pets']).toStrictEqual((refPathItem as OASDocument).paths?.['/pets']);
+      expect(reduced.paths?.['/pets']).toStrictEqual((refPathItem as OpenAPIDocument).paths?.['/pets']);
     });
 
     it('should retain components referenced by local operations on a `$ref` Path Item', async () => {
@@ -886,7 +886,7 @@ describe('OpenAPIReducer', () => {
     });
 
     it('should support reducing an entire path', async () => {
-      const reduced = OpenAPIReducer.init(petstore as OASDocument)
+      const reduced = OpenAPIReducer.init(petstore as OpenAPIDocument)
         .byPath('/STORE/order/{orderId}')
         .reduce();
 
@@ -914,7 +914,7 @@ describe('OpenAPIReducer', () => {
             post: { operationId: 'createResource', responses: { 201: { description: 'Created' } } },
           },
         },
-      } as OASDocument;
+      } as OpenAPIDocument;
 
       const reduced = OpenAPIReducer.init(definition).byOperation('/resource', 'get').reduce();
 
@@ -930,7 +930,7 @@ describe('OpenAPIReducer', () => {
     });
 
     it('should support retaining deeply nested used `$ref` pointers', async () => {
-      const reduced = OpenAPIReducer.init(complexNesting as OASDocument)
+      const reduced = OpenAPIReducer.init(complexNesting as OpenAPIDocument)
         .byPath('/multischema/of-everything')
         .reduce();
       await expect(reduced).toBeAValidOpenAPIDefinition();
@@ -949,7 +949,7 @@ describe('OpenAPIReducer', () => {
     });
 
     it('should retain `securitySchemes` for root-level security definitions', async () => {
-      const reduced = OpenAPIReducer.init(securityRootLevel as OASDocument)
+      const reduced = OpenAPIReducer.init(securityRootLevel as OpenAPIDocument)
         .byPath('/anything/apiKey')
         .reduce();
       await expect(reduced).toBeAValidOpenAPIDefinition();
@@ -999,7 +999,7 @@ describe('OpenAPIReducer', () => {
     });
 
     it("should not leave any components if there aren't any in use", async () => {
-      const reduced = OpenAPIReducer.init(uspto as OASDocument)
+      const reduced = OpenAPIReducer.init(uspto as OpenAPIDocument)
         .byPath('/{dataset}/{version}/records')
         .reduce();
       await expect(reduced).toBeAValidOpenAPIDefinition();
@@ -1010,7 +1010,7 @@ describe('OpenAPIReducer', () => {
     describe('error handling', () => {
       it('should throw an error if we end up with a definition that has no paths', () => {
         expect(() => {
-          OpenAPIReducer.init(petstore as OASDocument)
+          OpenAPIReducer.init(petstore as OpenAPIDocument)
             .byPath('/unknownPath')
             .reduce();
         }).toThrow('All paths in the API definition were removed. Did you supply the right path name to reduce by?');
@@ -1020,7 +1020,7 @@ describe('OpenAPIReducer', () => {
 
   describe('.byOperationId()', () => {
     it('should reduce by exact authored operation IDs and intersect with other filters', async () => {
-      const reduced = OpenAPIReducer.init(petstore as OASDocument)
+      const reduced = OpenAPIReducer.init(petstore as OpenAPIDocument)
         .byTag('store')
         .byPath('/store/order')
         .byOperationId('placeOrder')
@@ -1036,14 +1036,14 @@ describe('OpenAPIReducer', () => {
 
       // placeOrder here - testing case sensitivity
       expect(() =>
-        OpenAPIReducer.init(petstore as OASDocument)
+        OpenAPIReducer.init(petstore as OpenAPIDocument)
           .byOperationId('placeorder')
           .reduce(),
       ).toThrow('All paths in the API definition were removed. Did you supply the right path name to reduce by?');
     });
 
     it('should support generated operation IDs for operations without an authored ID', async () => {
-      const reduced = OpenAPIReducer.init(webhooks as OASDocument)
+      const reduced = OpenAPIReducer.init(webhooks as OpenAPIDocument)
         .byOperationId('post_newpet')
         .reduce();
 
@@ -1057,7 +1057,7 @@ describe('OpenAPIReducer', () => {
 
   describe('.byWebhook()', () => {
     it('should support reducing by an entire webhook path', async () => {
-      const reduced = OpenAPIReducer.init(trainTravel as unknown as OASDocument)
+      const reduced = OpenAPIReducer.init(trainTravel as unknown as OpenAPIDocument)
         .byWebhook('newBooking')
         .reduce();
 
@@ -1094,7 +1094,7 @@ describe('OpenAPIReducer', () => {
       // going to be retaining.
       expect(trainTravel.components?.schemas?.Station).toBeDefined();
 
-      const reduced = OpenAPIReducer.init(trainTravel as unknown as OASDocument)
+      const reduced = OpenAPIReducer.init(trainTravel as unknown as OpenAPIDocument)
         .byOperation('/bookings', 'get')
         .byWebhook('newBooking')
         .reduce();
@@ -1162,7 +1162,7 @@ describe('OpenAPIReducer', () => {
             traceId: { name: 'X-Trace-Id', in: 'header', schema: { type: 'string' } },
           },
         },
-      } as OASDocument;
+      } as OpenAPIDocument;
 
       const reduced = OpenAPIReducer.init(spec).byWebhook('newOrder', 'post').reduce();
       await expect(reduced).toBeAValidOpenAPIDefinition();
@@ -1193,7 +1193,7 @@ describe('OpenAPIReducer', () => {
         components: {
           parameters: { tenant, region, unused },
         },
-      } as OASDocument;
+      } as OpenAPIDocument;
 
       const reduced = OpenAPIReducer.init(spec).byWebhook('inventoryChanged', 'post').reduce();
       await expect(reduced).toBeAValidOpenAPIDefinition();
@@ -1208,7 +1208,7 @@ describe('OpenAPIReducer', () => {
     });
 
     it('should retain a webhook Path Item that a selected webhook `$ref`s', async () => {
-      const reduced = OpenAPIReducer.init(refPathItem as OASDocument)
+      const reduced = OpenAPIReducer.init(refPathItem as OpenAPIDocument)
         .byWebhook('animalCreated')
         .reduce();
 
@@ -1275,7 +1275,7 @@ describe('OpenAPIReducer', () => {
             },
           },
         },
-      } as OASDocument;
+      } as OpenAPIDocument;
 
       // Path-only reduction keeps every webhook, so also select a different
       // method. `POST /notify` still `$ref`s `POST order/created`, which must
@@ -1302,7 +1302,7 @@ describe('OpenAPIReducer', () => {
     });
 
     it('should retain path operations referenced by a selected webhook', async () => {
-      const reduced = OpenAPIReducer.init(refPathWebhook as OASDocument)
+      const reduced = OpenAPIReducer.init(refPathWebhook as OpenAPIDocument)
         .byWebhook('inventoryChanged')
         .reduce();
 
@@ -1324,7 +1324,7 @@ describe('OpenAPIReducer', () => {
     });
 
     it('should support reducing by webhook name (case insensitive)', async () => {
-      const reduced = OpenAPIReducer.init(trainTravel as unknown as OASDocument)
+      const reduced = OpenAPIReducer.init(trainTravel as unknown as OpenAPIDocument)
         .byWebhook('NEWBOOKING')
         .reduce();
 
@@ -1339,7 +1339,7 @@ describe('OpenAPIReducer', () => {
     describe('error handling', () => {
       it('should throw when all webhooks are removed and there are no paths', () => {
         expect(() => {
-          OpenAPIReducer.init(webhooks as OASDocument)
+          OpenAPIReducer.init(webhooks as OpenAPIDocument)
             .byWebhook('nonexistent')
             .reduce();
         }).toThrow(
@@ -1351,7 +1351,7 @@ describe('OpenAPIReducer', () => {
 
   describe('OpenAPI 3.2 `additionalOperations`', () => {
     it('should reduce to an operation within `additionalOperations` and retain what it references', async () => {
-      const reduced = OpenAPIReducer.init(additionalOperations as OASDocument)
+      const reduced = OpenAPIReducer.init(additionalOperations as OpenAPIDocument)
         .byOperation('/files/{id}', 'copy')
         .reduce();
 
@@ -1373,7 +1373,7 @@ describe('OpenAPIReducer', () => {
     });
 
     it('should remove `additionalOperations` that are not selected and clean up what they referenced', async () => {
-      const reduced = OpenAPIReducer.init(additionalOperations as OASDocument)
+      const reduced = OpenAPIReducer.init(additionalOperations as OpenAPIDocument)
         .byOperation('/files/{id}', 'get')
         .reduce();
 
@@ -1389,7 +1389,7 @@ describe('OpenAPIReducer', () => {
     });
 
     it('should reduce by an `operationId` within `additionalOperations`', async () => {
-      const reduced = OpenAPIReducer.init(additionalOperations as OASDocument)
+      const reduced = OpenAPIReducer.init(additionalOperations as OpenAPIDocument)
         .byOperationId('lockFile')
         .reduce();
 
@@ -1402,7 +1402,7 @@ describe('OpenAPIReducer', () => {
     });
 
     it('should reduce by a tag that only exists on `additionalOperations`', async () => {
-      const reduced = OpenAPIReducer.init(additionalOperations as OASDocument)
+      const reduced = OpenAPIReducer.init(additionalOperations as OpenAPIDocument)
         .byTag('Documents')
         .reduce();
 
@@ -1413,7 +1413,7 @@ describe('OpenAPIReducer', () => {
     });
 
     it('should reduce to a webhook operation within `additionalOperations`', async () => {
-      const reduced = OpenAPIReducer.init(additionalOperations as OASDocument)
+      const reduced = OpenAPIReducer.init(additionalOperations as OpenAPIDocument)
         .byWebhook('fileCopied', 'NOTIFY')
         .reduce();
 
@@ -1428,7 +1428,7 @@ describe('OpenAPIReducer', () => {
 
   describe('quirks', () => {
     it('should preserved deeply nested `example` refs', async () => {
-      const reduced = OpenAPIReducer.init(reduceQuirks as OASDocument)
+      const reduced = OpenAPIReducer.init(reduceQuirks as OpenAPIDocument)
         .byOperation('/events', 'get')
         .reduce();
 

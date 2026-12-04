@@ -6,7 +6,7 @@ import type {
   HttpMethods,
   JSONSchema,
   MediaTypeObject,
-  OASDocument,
+  OpenAPIDocument,
   OperationObject,
   ParameterObject,
   SchemaObject,
@@ -63,7 +63,7 @@ function formatter(
   param: ParameterObject,
   type: 'body' | 'cookie' | 'header' | 'path' | 'query',
   onlyIfExists = false,
-  api?: OASDocument,
+  api?: OpenAPIDocument,
 ) {
   if (param.style) {
     const value = getParamValue(values, param, type);

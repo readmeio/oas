@@ -1,17 +1,17 @@
-import type { OASDocument, SchemaObject } from 'oas/types';
+import type { OpenAPIDocument, SchemaObject } from 'oas/types';
 
 import circularRequestBodies from '@readme/oas-examples/3.0/json/circular-request-bodies.json' with { type: 'json' };
 import { describe, expect, it } from 'vitest';
 
 import { getTypedFormatsInSchema, parseJSONStrings, parseJSONStringsInBodyWithSchema } from '../../src/lib/utils.js';
 
-function createOASDocument(components: Record<string, SchemaObject> = {}): OASDocument {
+function createOASDocument(components: Record<string, SchemaObject> = {}): OpenAPIDocument {
   return {
     openapi: '3.0.0',
     info: { title: 'test', version: '1.0.0' },
     paths: {},
     components: { schemas: components },
-  } as unknown as OASDocument;
+  } as unknown as OpenAPIDocument;
 }
 
 describe('#getTypedFormatsInSchema()', () => {
@@ -67,7 +67,7 @@ describe('#getTypedFormatsInSchema()', () => {
   });
 
   it('should not infinite-loop on direct self-referencing $ref (TreeNode)', () => {
-    const api = circularRequestBodies as unknown as OASDocument;
+    const api = circularRequestBodies as unknown as OpenAPIDocument;
     const schemas = circularRequestBodies.components.schemas;
     const schema = schemas.TreeNode as SchemaObject;
 
@@ -79,7 +79,7 @@ describe('#getTypedFormatsInSchema()', () => {
   });
 
   it('should not infinite-loop on indirect circular $ref (Person → Company → Person)', () => {
-    const api = circularRequestBodies as unknown as OASDocument;
+    const api = circularRequestBodies as unknown as OpenAPIDocument;
     const schemas = circularRequestBodies.components.schemas;
     const schema = schemas.Person as SchemaObject;
 
@@ -91,7 +91,7 @@ describe('#getTypedFormatsInSchema()', () => {
   });
 
   it('should not infinite-loop on multiple self-referencing properties (LinkedNode)', () => {
-    const api = circularRequestBodies as unknown as OASDocument;
+    const api = circularRequestBodies as unknown as OpenAPIDocument;
     const schemas = circularRequestBodies.components.schemas;
     const schema = schemas.LinkedNode as SchemaObject;
 

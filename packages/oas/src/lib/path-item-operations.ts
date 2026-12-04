@@ -1,4 +1,4 @@
-import type { HttpMethods, OASDocument, OperationObject, PathItemObject } from '../types.js';
+import type { HttpMethods, OpenAPIDocument, OperationObject, PathItemObject } from '../types.js';
 
 import { isOpenAPI32 } from '../types.js';
 import { supportedMethods } from '../utils.js';
@@ -100,7 +100,7 @@ function additionalOperation(method: string, operation: OperationObject): Additi
  */
 export function listPathItemOperations(
   pathItem: PathItemObject | null | undefined,
-  definition: OASDocument,
+  definition: OpenAPIDocument,
 ): PathItemOperationEntry[] {
   if (!pathItem || typeof pathItem !== 'object') {
     return [];
@@ -155,7 +155,7 @@ export function listPathItemOperations(
  */
 export function findPathItemOperation(
   pathItem: PathItemObject | null | undefined,
-  definition: OASDocument,
+  definition: OpenAPIDocument,
   method: string,
 ): PathItemOperationEntry | undefined {
   const entries = listPathItemOperations(pathItem, definition);
