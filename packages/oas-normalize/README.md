@@ -192,6 +192,17 @@ For security reasons, you need to opt into allowing fetching by a local path. To
 const oas = new OASNormalize('./petstore.json', { enablePaths: true });
 ```
 
+Filesystem `$ref` pointers are confined to a root directory. For a local file, that root is the file's directory, so `./pet.json` next to the entry file still resolves and `/etc/passwd`, `file:///etc/passwd`, and `../` that leave the directory do not. Set `pathsRoot` to choose a different directory, which is also required before an inline definition, string, buffer, or URL can read any local `$ref`:
+
+```ts
+const oas = new OASNormalize('./specs/petstore.json', {
+  enablePaths: true,
+  pathsRoot: './specs',
+});
+```
+
+The entry file has to stay inside `pathsRoot`. It may be a symlink when its target is inside the directory, and it is read through the same sandboxed open as a `$ref`, so the check and the read cannot be split apart. `pathsRoot` is resolved against the working directory when the instance is constructed, so a later `chdir` does not move it. A missing or non-directory `pathsRoot` makes `load()`, `validate()` and the other async methods reject. A symlink `$ref` is refused.
+
 ##### Colorized errors
 
 If you wish errors from `.validate()` to be styled and colorized, supply `colorizeErrors: true` to the class instance:
