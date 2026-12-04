@@ -17,7 +17,7 @@ import type {
 import { parse as parseDataUrl } from '@readme/data-urls';
 import { HEADERS, PROXY_ENABLED } from 'oas/extensions';
 import { Operation } from 'oas/operation';
-import { isRef } from 'oas/types';
+import { isOpenAPI32, isRef } from 'oas/types';
 import { dereferenceRef, jsonSchemaTypes, matchesMimeType } from 'oas/utils';
 import removeUndefinedObjects from 'remove-undefined-objects';
 
@@ -267,6 +267,43 @@ function appendHarValue(
   }
 }
 
+/**
+ * Write an OpenAPI 3.2 `querystring` parameter onto HAR `queryString`.
+ *
+ * The parameter name is not serialized. `application/x-www-form-urlencoded` content is read from
+ * `formData.query` and each property becomes its own query parameter. Any other media type is
+ * left off the HAR. OpenAPI 3.0 and 3.1 do not define this location.
+ *
+ * @see {@link https://spec.openapis.org/oas/v3.2.0.html#parameter-locations}
+ */
+function appendQuerystring(
+  har: Request,
+  parameters: ParameterObject[] | undefined,
+  formData: DataForHAR,
+  api: OASDocument,
+) {
+  if (!isOpenAPI32(api) || !parameters?.length) {
+    return;
+  }
+
+  const querystrings = parameters.filter(param => param.in === 'querystring');
+  if (querystrings.length !== 1) {
+    return;
+  }
+
+  const contentType = getParameterContentType(querystrings[0]);
+  if (!contentType || !matchesMimeType.formUrlEncoded(contentType)) {
+    return;
+  }
+
+  const query = formData.query;
+  if (!query || typeof query !== 'object' || Array.isArray(query)) {
+    return;
+  }
+
+  appendHarValue(har.queryString, querystrings[0].name, query);
+}
+
 function encodeBodyForHAR(body: any) {
   if (isPrimitive(body)) {
     return body;
@@ -391,6 +428,8 @@ export default function oasToHar(
       appendHarValue(har.queryString, queryString.name, value);
     });
   }
+
+  appendQuerystring(har, parameters, formData, oas.api);
 
   // Do we have any `cookie` parameters on the operation?
   const cookies = parameters?.filter(param => param.in === 'cookie');

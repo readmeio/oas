@@ -18,6 +18,8 @@ import {
 } from '../../lib/refs.js';
 import { isRef, schemaObject } from '../../types.js';
 
+import { assertQuerystringParameters, findQuerystringParameter } from './querystring.js';
+
 // `Accept` and `Content-Type` are always reserved: ReadMe computes them from the operation's
 // response media types and request body, so rendering them as editable header params is redundant
 // and can interfere with request body serialization.
@@ -196,12 +198,103 @@ export function getParametersAsJSONSchema(
     };
   }
 
+  /**
+   * JSON Schema for one parameter. `location` is the JSON Pointer where defaults are read from.
+   * A `querystring` parameter uses `''` because its content schema is the query object itself.
+   */
+  function readParameterSchema(current: ParameterObject, group: string, location: string): SchemaObject {
+    let schema: SchemaObject = {};
+    if (current.schema && typeof current.schema === 'object') {
+      const currentSchema = schemaObject(cloneObject(current.schema));
+
+      if (current.example !== undefined) {
+        // `example` can be present outside of the `schema` block so if it's there we should
+        // pull it in so it can be handled and returned if it's valid.
+        currentSchema.example = current.example;
+      } else if (current.examples) {
+        // `examples` isn't actually supported here in OAS 3.0, but we might as well support
+        // it because `examples` is JSON Schema and that's fully supported in OAS 3.1.
+        currentSchema.examples = current.examples;
+      }
+
+      if (current.deprecated) currentSchema.deprecated = current.deprecated;
+
+      const interimSchema = toJSONSchema(currentSchema, {
+        ...baseSchemaOptions,
+        usedSchemas: usedSchemasForSchemaGroup(group),
+        currentLocation: location,
+        refLogger: ref => refLoggerForSchemaGroup(group).add(ref),
+      });
+
+      schema = isPrimitive(interimSchema) ? interimSchema : { ...interimSchema };
+    } else if (current.content) {
+      const contentKeys = Object.keys(current.content);
+      if (contentKeys.length) {
+        const contentType = getParameterContentType(contentKeys);
+        const mediaType = contentType ? resolveMediaType(current.content[contentType], operation.api) : undefined;
+        const mediaSchema = mediaType && mediaTypeSchema(mediaType);
+        if (mediaSchema && typeof mediaSchema === 'object') {
+          const currentSchema = schemaObject(cloneObject(mediaSchema));
+
+          if (current.example !== undefined) {
+            // `example` can be present outside of the `schema` block so if it's there we
+            // should pull it in so it can be handled and returned if it's valid.
+            currentSchema.example = current.example;
+          } else if (current.examples) {
+            // `examples` isn't actually supported here in OAS 3.0, but we might as well
+            // support it because `examples` is JSON Schema and that's fully supported in OAS
+            // 3.1.
+            currentSchema.examples = current.examples;
+          }
+
+          if (current.deprecated) currentSchema.deprecated = current.deprecated;
+
+          const interimSchema = toJSONSchema(currentSchema, {
+            ...baseSchemaOptions,
+            usedSchemas: usedSchemasForSchemaGroup(group),
+            currentLocation: location,
+            refLogger: ref => refLoggerForSchemaGroup(group).add(ref),
+          });
+
+          schema = isPrimitive(interimSchema) ? interimSchema : { ...interimSchema };
+        }
+      }
+    }
+
+    // Parameter descriptions don't exist in `current.schema` so `constructSchema` will never
+    // have access to it.
+    if (current.description && !isPrimitive(schema)) {
+      schema.description = current.description;
+    }
+
+    return schema;
+  }
+
   function transformParameters(): SchemaWrapper[] {
     const operationParams = operation.getParameters();
+    assertQuerystringParameters(operation, api, operationParams);
+    const querystring = findQuerystringParameter(api, operationParams);
     const hasSecurity = operation.getSecurity().length > 0;
 
     const transformed = Object.keys(types)
       .map(type => {
+        // An OpenAPI 3.2 `querystring` parameter is the query object. Its `name` is not a property.
+        if (type === 'query' && querystring) {
+          const cleaned = readParameterSchema(querystring, type, '');
+          const schema = isPrimitive(cleaned)
+            ? cleaned
+            : {
+                $schema: getSchemaVersionString(cleaned, api),
+                ...cleaned,
+              };
+
+          return {
+            type,
+            label: types[type],
+            schema,
+          };
+        }
+
         const required: string[] = [];
 
         const parameters = operationParams.filter(param => {
@@ -212,73 +305,7 @@ export function getParametersAsJSONSchema(
         }
 
         const properties = parameters.reduce((prev: Record<string, SchemaObject>, current: ParameterObject) => {
-          let schema: SchemaObject = {};
-          if (current.schema && typeof current.schema === 'object') {
-            const currentSchema = schemaObject(cloneObject(current.schema));
-
-            if (current.example !== undefined) {
-              // `example` can be present outside of the `schema` block so if it's there we should
-              // pull it in so it can be handled and returned if it's valid.
-              currentSchema.example = current.example;
-            } else if (current.examples) {
-              // `examples` isn't actually supported here in OAS 3.0, but we might as well support
-              // it because `examples` is JSON Schema and that's fully supported in OAS 3.1.
-              currentSchema.examples = current.examples;
-            }
-
-            if (current.deprecated) currentSchema.deprecated = current.deprecated;
-
-            const interimSchema = toJSONSchema(currentSchema, {
-              ...baseSchemaOptions,
-              usedSchemas: usedSchemasForSchemaGroup(type),
-              currentLocation: `/${current.name}`,
-              refLogger: ref => refLoggerForSchemaGroup(type).add(ref),
-            });
-
-            schema = isPrimitive(interimSchema) ? interimSchema : { ...interimSchema };
-          } else if (current.content) {
-            const contentKeys = Object.keys(current.content);
-            if (contentKeys.length) {
-              const contentType = getParameterContentType(contentKeys);
-              const mediaType = contentType ? resolveMediaType(current.content[contentType], operation.api) : undefined;
-              const mediaSchema = mediaType && mediaTypeSchema(mediaType);
-              if (mediaSchema && typeof mediaSchema === 'object') {
-                const currentSchema = schemaObject(cloneObject(mediaSchema));
-
-                if (current.example !== undefined) {
-                  // `example` can be present outside of the `schema` block so if it's there we
-                  // should pull it in so it can be handled and returned if it's valid.
-                  currentSchema.example = current.example;
-                } else if (current.examples) {
-                  // `examples` isn't actually supported here in OAS 3.0, but we might as well
-                  // support it because `examples` is JSON Schema and that's fully supported in OAS
-                  // 3.1.
-                  currentSchema.examples = current.examples;
-                }
-
-                if (current.deprecated) currentSchema.deprecated = current.deprecated;
-
-                const interimSchema = toJSONSchema(currentSchema, {
-                  ...baseSchemaOptions,
-                  usedSchemas: usedSchemasForSchemaGroup(type),
-                  currentLocation: `/${current.name}`,
-                  refLogger: ref => refLoggerForSchemaGroup(type).add(ref),
-                });
-
-                schema = isPrimitive(interimSchema) ? interimSchema : { ...interimSchema };
-              }
-            }
-          }
-
-          // Parameter descriptions don't exist in `current.schema` so `constructSchema` will never
-          // have access to it.
-          if (current.description) {
-            if (!isPrimitive(schema)) {
-              schema.description = current.description;
-            }
-          }
-
-          prev[current.name] = schema;
+          prev[current.name] = readParameterSchema(current, type, `/${current.name}`);
 
           if (current.required) {
             required.push(current.name);

@@ -87,6 +87,77 @@ const assertHeaders = vi.defineHelper(
 // oxlint-enable vitest/no-standalone-expect
 
 describe('parameter handling', () => {
+  describe('querystring', () => {
+    const searchParameter = {
+      name: 'search',
+      in: 'querystring' as const,
+      content: {
+        'application/x-www-form-urlencoded': {
+          schema: {
+            type: 'object',
+            properties: {
+              term: { type: 'string' },
+              limit: { type: 'integer' },
+            },
+          },
+        },
+      },
+    };
+
+    function specFor(openapi: string, parameter: typeof searchParameter, path = '/anything/documents/search') {
+      return Oas.init({
+        openapi,
+        info: { title: 'querystring', version: '1.0.0' },
+        paths: {
+          [path]: {
+            get: {
+              operationId: 'searchDocuments',
+              parameters: [parameter],
+            },
+          },
+        },
+      });
+    }
+
+    it('writes a form-urlencoded querystring from `formData.query`', async () => {
+      const spec = specFor('3.2.0', searchParameter);
+      const har = oasToHar(spec, spec.operation('/anything/documents/search', 'get'), {
+        query: { term: 'readme', limit: 5 },
+      });
+
+      await expect(har).toBeAValidHAR();
+      expect(har.log.entries[0].request.queryString).toStrictEqual([
+        { name: 'term', value: 'readme' },
+        { name: 'limit', value: '5' },
+      ]);
+    });
+
+    it('does not serialize a querystring whose media type is not form-urlencoded', async () => {
+      const spec = specFor('3.2.0', {
+        ...searchParameter,
+        content: {
+          'application/json': searchParameter.content['application/x-www-form-urlencoded'],
+        },
+      });
+      const har = oasToHar(spec, spec.operation('/anything/documents/search', 'get'), {
+        query: { term: 'readme', limit: 5 },
+      });
+
+      await expect(har).toBeAValidHAR();
+      expect(har.log.entries[0].request.queryString).toStrictEqual([]);
+    });
+
+    it('ignores `querystring` on OpenAPI 3.0', async () => {
+      const spec = specFor('3.0.3', searchParameter);
+      const har = oasToHar(spec, spec.operation('/anything/documents/search', 'get'), {
+        query: { term: 'readme', limit: 5 },
+      });
+
+      await expect(har).toBeAValidHAR();
+      expect(har.log.entries[0].request.queryString).toStrictEqual([]);
+    });
+  });
+
   describe('path', () => {
     it('should pass through unknown path params', () => {
       const spec = Oas.init({

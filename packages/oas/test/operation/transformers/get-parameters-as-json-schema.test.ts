@@ -10,6 +10,7 @@ import parametersCommonSpec from '@readme/oas-examples/3.0/json/parameters-commo
 import petstoreSpec from '@readme/oas-examples/3.0/json/petstore.json' with { type: 'json' };
 import petstore_31Spec from '@readme/oas-examples/3.1/json/petstore.json' with { type: 'json' };
 import schemaTypesSpec from '@readme/oas-examples/3.1/json/schema-types.json' with { type: 'json' };
+import openapi32FeaturesSpec from '@readme/oas-examples/3.2/json/openapi32-features.json' with { type: 'json' };
 import { toBeValidJSONSchemas } from 'jest-expect-jsonschema';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
@@ -45,6 +46,15 @@ import readOnlyWriteOnlySpec from '../../__datasets__/readonly-writeonly.json' w
 import refDeeplyNestedPathPointer from '../../__datasets__/ref-deeply-nested-path-pointer.json' with { type: 'json' };
 import refEndpointToEndpoint from '../../__datasets__/ref-endpoint-to-endpoint.json' with { type: 'json' };
 import { createOasForOperation } from '../../__fixtures__/create-oas.js';
+
+function initQuerystringApi(openapi: string, pathItem: Record<string, unknown>, rest: Record<string, unknown> = {}) {
+  return Oas.init({
+    openapi,
+    info: { title: 'querystring', version: '1.0.0' },
+    paths: { '/search': pathItem },
+    ...rest,
+  });
+}
 
 // oxlint-disable-next-line vitest/require-hook
 expect.extend({ toBeValidJSONSchemas });
@@ -3095,6 +3105,233 @@ describe('.getParametersAsJSONSchema()', () => {
         });
 
         await expect(schemas?.map(s => s.schema)).toBeValidJSONSchemas();
+      });
+    });
+  });
+
+  describe('OpenAPI 3.2 `querystring`', () => {
+    const formQuerystring = {
+      name: 'search',
+      in: 'querystring' as const,
+      description: 'The entire query string, described as a single object.',
+      content: {
+        'application/x-www-form-urlencoded': {
+          schema: {
+            type: 'object',
+            required: ['term'],
+            properties: {
+              term: { type: 'string' },
+              limit: { type: 'integer' },
+            },
+          },
+        },
+      },
+    };
+
+    it('uses the `searchDocuments` content schema as the query object', async () => {
+      const oas = Oas.init(structuredClone(openapi32FeaturesSpec));
+      const schemas = oas.operation('/anything/documents/search', 'get').getParametersAsJSONSchema();
+      const query = schemas?.find(schema => schema.type === 'query');
+
+      expect(schemas?.map(schema => schema.type)).toStrictEqual(['query']);
+      expect(query).toMatchObject({
+        type: 'query',
+        label: 'Query Params',
+        schema: {
+          $schema: 'https://json-schema.org/draft/2020-12/schema#',
+          type: 'object',
+          description: 'The entire query string, described as a single object.',
+          properties: {
+            term: { type: 'string' },
+            limit: { type: 'integer' },
+          },
+        },
+      });
+      expect(Object.keys(query?.schema.properties ?? {})).toStrictEqual(['term', 'limit']);
+      await expect(schemas?.map(schema => schema.schema)).toBeValidJSONSchemas();
+    });
+
+    it('keeps `required` on the query object', async () => {
+      const oas = initQuerystringApi('3.2.0', { get: { parameters: [formQuerystring] } });
+      const schemas = oas.operation('/search', 'get').getParametersAsJSONSchema();
+
+      expect(schemas?.[0].schema.required).toStrictEqual(['term']);
+      expect(Object.keys(schemas?.[0].schema.properties ?? {})).toStrictEqual(['term', 'limit']);
+      await expect(schemas?.map(schema => schema.schema)).toBeValidJSONSchemas();
+    });
+
+    it('merges the query object into metadata with path, header, and cookie', async () => {
+      const oas = initQuerystringApi('3.2.0', {
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        get: {
+          parameters: [
+            formQuerystring,
+            { name: 'session', in: 'cookie', schema: { type: 'string' } },
+            { name: 'X-Trace', in: 'header', schema: { type: 'string' } },
+          ],
+        },
+      });
+
+      const separate = oas.operation('/search', 'get').getParametersAsJSONSchema();
+      expect(separate?.map(schema => schema.type)).toStrictEqual(['path', 'query', 'cookie', 'header']);
+
+      const schemas = oas.operation('/search', 'get').getParametersAsJSONSchema({
+        mergeIntoBodyAndMetadata: true,
+      });
+
+      expect(schemas?.map(schema => schema.type)).toStrictEqual(['metadata']);
+      const entries = schemas?.[0].schema.allOf as { properties?: Record<string, unknown> }[];
+      expect(entries).toHaveLength(4);
+      expect(entries[0].properties).toHaveProperty('id');
+      expect(Object.keys(entries[1].properties ?? {})).toStrictEqual(['term', 'limit']);
+      expect(entries[2].properties).toHaveProperty('session');
+      expect(entries[3].properties).toHaveProperty('X-Trace');
+      await expect(schemas?.map(schema => schema.schema)).toBeValidJSONSchemas();
+    });
+
+    it('lets an operation `querystring` replace the path item parameter of the same name', () => {
+      const oas = initQuerystringApi('3.2.0', {
+        parameters: [
+          {
+            name: 'q',
+            in: 'querystring',
+            content: {
+              'application/json': {
+                schema: { type: 'object', properties: { fromPath: { type: 'string' } } },
+              },
+            },
+          },
+        ],
+        get: { parameters: [{ ...formQuerystring, name: 'q' }] },
+      });
+
+      const schemas = oas.operation('/search', 'get').getParametersAsJSONSchema();
+      expect(Object.keys(schemas?.[0].schema.properties ?? {})).toStrictEqual(['term', 'limit']);
+    });
+
+    it('ignores `querystring` on OpenAPI 3.0 and 3.1', () => {
+      for (const version of ['3.0.3', '3.1.0']) {
+        const oas = initQuerystringApi(version, {
+          get: {
+            parameters: [formQuerystring, { name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+          },
+        });
+
+        const schemas = oas.operation('/search', 'get').getParametersAsJSONSchema();
+        expect(schemas?.map(schema => schema.type)).toStrictEqual(['path']);
+        expect(schemas?.[0].schema.properties).toStrictEqual({ id: { type: 'string' } });
+      }
+    });
+
+    describe('invalid combinations', () => {
+      const jsonQuerystring = {
+        name: 'q',
+        in: 'querystring' as const,
+        content: {
+          'application/json': { schema: { type: 'object', properties: { term: { type: 'string' } } } },
+        },
+      };
+
+      it('throws when an operation has more than one `querystring` parameter', () => {
+        const oas = initQuerystringApi('3.2.0', {
+          get: { parameters: [jsonQuerystring, { ...formQuerystring, name: 'filter' }] },
+        });
+
+        expect(() => oas.operation('/search', 'get').getParametersAsJSONSchema()).toThrow(
+          '`/paths/search/get` has 2 `querystring` parameters. Only one is allowed.',
+        );
+      });
+
+      it('throws when a `querystring` parameter is combined with `query`', () => {
+        const oas = initQuerystringApi('3.2.0', {
+          get: {
+            parameters: [jsonQuerystring, { name: 'limit', in: 'query', schema: { type: 'integer' } }],
+          },
+        });
+
+        expect(() => oas.operation('/search', 'get').getParametersAsJSONSchema()).toThrow(
+          '`/paths/search/get` has `query` and `querystring` parameters. Only one or the other is allowed.',
+        );
+      });
+
+      it('throws when a path item `query` parameter is inherited', () => {
+        const oas = initQuerystringApi('3.2.0', {
+          parameters: [{ name: 'limit', in: 'query', schema: { type: 'integer' } }],
+          get: { parameters: [jsonQuerystring] },
+          additionalOperations: {
+            COPY: { parameters: [jsonQuerystring] },
+          },
+        });
+
+        expect(() => oas.operation('/search', 'get').getParametersAsJSONSchema()).toThrow(
+          '`/paths/search/get` has `query` and `querystring` parameters. Only one or the other is allowed.',
+        );
+        expect(() => oas.operation('/search', 'COPY').getParametersAsJSONSchema()).toThrow(
+          '`/paths/search/additionalOperations/COPY` has `query` and `querystring` parameters. Only one or the other is allowed.',
+        );
+      });
+
+      it('throws for webhook operations, including inherited parameters and `additionalOperations`', () => {
+        const oas = Oas.init({
+          openapi: '3.2.0',
+          info: { title: 'querystring', version: '1.0.0' },
+          webhooks: {
+            search: {
+              parameters: [{ name: 'limit', in: 'query', schema: { type: 'integer' } }],
+              post: { parameters: [jsonQuerystring] },
+              additionalOperations: {
+                COPY: { parameters: [jsonQuerystring] },
+              },
+            },
+          },
+        });
+
+        expect(() => oas.operation('search', 'post', { isWebhook: true }).getParametersAsJSONSchema()).toThrow(
+          '`/webhooks/search/post` has `query` and `querystring` parameters. Only one or the other is allowed.',
+        );
+        expect(() => oas.operation('search', 'COPY', { isWebhook: true }).getParametersAsJSONSchema()).toThrow(
+          '`/webhooks/search/additionalOperations/COPY` has `query` and `querystring` parameters. Only one or the other is allowed.',
+        );
+      });
+
+      it('counts `querystring` parameters inherited from the path item', () => {
+        const oas = initQuerystringApi('3.2.0', {
+          parameters: [{ ...jsonQuerystring, name: 'filter' }],
+          get: { parameters: [formQuerystring] },
+        });
+
+        expect(() => oas.operation('/search', 'get').getParametersAsJSONSchema()).toThrow(
+          '`/paths/search/get` has 2 `querystring` parameters. Only one is allowed.',
+        );
+      });
+
+      it('throws when a `querystring` parameter uses `schema` instead of `content`', () => {
+        const oas = initQuerystringApi('3.2.0', {
+          get: {
+            parameters: [{ name: 'q', in: 'querystring', schema: { type: 'object' } }],
+          },
+        });
+
+        expect(() => oas.operation('/search', 'get').getParametersAsJSONSchema()).toThrow(
+          '`/paths/search/get` `querystring` parameter must use `content` instead of `schema`.',
+        );
+      });
+
+      it('throws when a `querystring` parameter sets both `schema` and `content`', () => {
+        const oas = initQuerystringApi('3.2.0', {
+          get: {
+            parameters: [
+              {
+                ...jsonQuerystring,
+                schema: { type: 'object' },
+              },
+            ],
+          },
+        });
+
+        expect(() => oas.operation('/search', 'get').getParametersAsJSONSchema()).toThrow(
+          '`/paths/search/get` `querystring` parameter sets both `schema` and `content`. Only `content` is allowed.',
+        );
       });
     });
   });
