@@ -29,9 +29,10 @@ export interface Options {
    * Directory that every filesystem `$ref` must resolve inside when `enablePaths` is `true`.
    *
    * Absolute paths, `file://` URLs, and `..` segments are allowed only when the resolved file stays
-   * in this directory. Symlinks are not followed. The path is resolved and `realpath`'d when the
-   * instance is constructed. When the input is a local file and this is omitted, the file's own
-   * directory is used. The entry file itself must also stay inside this directory.
+   * in this directory. Symlinks are not followed. The path is resolved against the working directory
+   * when the instance is constructed and checked on the first `load()`. When the input is a local
+   * file and this is omitted, the file's own directory is used. The entry file itself must also
+   * stay inside this directory.
    */
   pathsRoot?: string;
 }

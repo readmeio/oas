@@ -61,7 +61,17 @@ function convertFileResolverOption(
     return false;
   }
 
-  const root = options?.resolve?.fileRoot || (opts.sourcePath ? directoryOfSource(opts.sourcePath) : undefined);
+  let root = options?.resolve?.fileRoot;
+  if (!root && opts.sourcePath) {
+    try {
+      root = directoryOfSource(opts.sourcePath);
+    } catch (err) {
+      // `fileURLToPath` rejects a `file://` URL with a remote host. Report it from the resolver
+      // as a `ResolverError` instead of a `TypeError` thrown while options are built.
+      return createRootlessFileResolver(err instanceof Error ? err.message : String(err));
+    }
+  }
+
   if (!root) {
     return createRootlessFileResolver();
   }

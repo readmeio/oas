@@ -15,7 +15,7 @@ import postmanToOpenAPI from '@readme/postman-to-openapi';
 import converter from 'swagger2openapi';
 
 import { ValidationError } from './lib/errors.js';
-import { assertEntryInsideRoot, resolvePathsRoot } from './lib/file-root.js';
+import { assertPathsRoot, readEntryInsideRoot } from './lib/file-root.js';
 import {
   getAPIDefinitionType,
   getType,
@@ -45,9 +45,10 @@ export default class OASNormalize {
   private entryPath?: string;
 
   /**
-   * Real path of `pathsRoot`, captured at construction.
+   * Absolute path of `pathsRoot`, captured at construction so a later `chdir` does not move it.
+   * It is checked on the first `load()`, not here, so construction never touches the filesystem.
    */
-  private resolvedPathsRoot?: string;
+  private pathsRootPath?: string;
 
   type: ReturnType<typeof getType>;
 
@@ -70,7 +71,7 @@ export default class OASNormalize {
     this.type = getType(this.file);
 
     if (this.opts.pathsRoot) {
-      this.resolvedPathsRoot = resolvePathsRoot(this.opts.pathsRoot);
+      this.pathsRootPath = path.resolve(this.opts.pathsRoot);
     }
 
     if (this.type === 'path' && typeof this.file === 'string') {
@@ -90,6 +91,12 @@ export default class OASNormalize {
    */
   async load(): Promise<Record<string, unknown>> {
     if (this.cache.load) return this.cache.load;
+
+    // A missing `pathsRoot` is reported here rather than from the constructor, and only when it
+    // could be used.
+    if (this.opts.enablePaths && this.pathsRootPath) {
+      assertPathsRoot(this.pathsRootPath);
+    }
 
     const resolve = (obj: Parameters<typeof stringToJSON>[0]) => {
       const ret = stringToJSON(obj);
@@ -160,11 +167,9 @@ export default class OASNormalize {
           throw new Error('Could not load this file.');
         }
 
-        if (this.resolvedPathsRoot) {
-          assertEntryInsideRoot(entry, this.resolvedPathsRoot);
-        }
-
-        const contents = fs.readFileSync(entry).toString();
+        const contents = this.pathsRootPath
+          ? await readEntryInsideRoot(entry, this.pathsRootPath)
+          : fs.readFileSync(entry).toString();
         if (!contents.trim()) {
           throw new Error('No file contents found.');
         }
@@ -196,7 +201,7 @@ export default class OASNormalize {
     };
 
     if (this.opts.enablePaths) {
-      const fileRoot = this.resolvedPathsRoot ?? (this.entryPath ? path.dirname(this.entryPath) : undefined);
+      const fileRoot = this.pathsRootPath ?? (this.entryPath ? path.dirname(this.entryPath) : undefined);
       resolve.file = true;
 
       if (fileRoot) {

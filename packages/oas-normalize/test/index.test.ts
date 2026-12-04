@@ -276,6 +276,7 @@ describe('OASNormalize', () => {
           };
 
           const o = new OASNormalize(spec, { enablePaths: false });
+
           await expect(o.validate()).rejects.toThrow('Unable to resolve $ref pointer "/etc/passwd"');
         });
 
@@ -305,11 +306,13 @@ describe('OASNormalize', () => {
 
           it('should not allow `file://` `$ref`s when `enablePaths` is disabled', async () => {
             const o = new OASNormalize(spec, { enablePaths: false });
+
             await expect(o.validate()).rejects.toThrow('Unable to resolve $ref pointer "file:///etc/passwd"');
           });
 
           it('should not allow `validate({ parser })` to re-enable filesystem `$ref`s when `enablePaths` is disabled', async () => {
             const o = new OASNormalize(spec, { enablePaths: false });
+
             await expect(o.validate({ parser: {} })).rejects.toThrow(
               'Unable to resolve $ref pointer "file:///etc/passwd"',
             );
@@ -323,6 +326,7 @@ describe('OASNormalize', () => {
 
             try {
               const o = new OASNormalize(spec, { enablePaths: false, pathsRoot: root });
+
               await expect(o.validate()).rejects.toThrow('Unable to resolve $ref pointer "file:///etc/passwd"');
             } finally {
               fs.rmSync(root, { recursive: true, force: true });
@@ -1053,15 +1057,42 @@ describe('OASNormalize', () => {
       await expect(o.load()).rejects.toThrow(/outside the allowed directory/i);
     });
 
-    it('should throw when `pathsRoot` is missing or is not a directory', () => {
-      expect(() => new OASNormalize('{}', { pathsRoot: path.join(os.tmpdir(), 'oas-normalize-missing-root') })).toThrow(
+    it('should read a symlink entry whose target stays inside `pathsRoot`', async () => {
+      const root = makeDir();
+      fs.mkdirSync(path.join(root, 'v2'));
+      const target = path.join(root, 'v2', 'openapi.json');
+      fs.writeFileSync(
+        target,
+        JSON.stringify({ openapi: '3.0.3', info: { title: 'Linked', version: '1.0.0' }, paths: {} }),
+      );
+      const link = path.join(root, 'openapi.json');
+      fs.symlinkSync(target, link);
+
+      const o = new OASNormalize(link, { enablePaths: true, pathsRoot: root });
+
+      await expect(o.load()).resolves.toMatchObject({ info: { title: 'Linked' } });
+    });
+
+    it('should reject from `load()`, not the constructor, when `pathsRoot` is missing or is not a directory', async () => {
+      const missing = path.join(os.tmpdir(), 'oas-normalize-missing-root');
+
+      expect(() => new OASNormalize('{}', { enablePaths: true, pathsRoot: missing })).not.toThrow();
+      await expect(new OASNormalize('{}', { enablePaths: true, pathsRoot: missing }).load()).rejects.toThrow(
         /not accessible/i,
       );
 
       const file = path.join(makeDir(), 'not-a-directory');
       fs.writeFileSync(file, 'x');
 
-      expect(() => new OASNormalize('{}', { pathsRoot: file })).toThrow(/not a directory/i);
+      await expect(new OASNormalize('{}', { enablePaths: true, pathsRoot: file }).load()).rejects.toThrow(
+        /not a directory/i,
+      );
+    });
+
+    it('should ignore a missing `pathsRoot` when `enablePaths` is off', async () => {
+      const o = new OASNormalize('{}', { pathsRoot: path.join(os.tmpdir(), 'oas-normalize-missing-root') });
+
+      await expect(o.load()).resolves.toStrictEqual({});
     });
   });
 });

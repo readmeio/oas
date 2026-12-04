@@ -1,5 +1,5 @@
 import type { FileInfo, ResolverOptions } from '@apidevtools/json-schema-ref-parser';
-import type { PathLike, Stats } from 'node:fs';
+import type { BigIntStats, PathLike, Stats } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
 
 import path from 'node:path';
@@ -24,6 +24,7 @@ interface NodeFS {
     O_RDONLY: number;
   };
   promises: {
+    lstat(path: PathLike, opts: { bigint: true }): Promise<BigIntStats>;
     open(path: PathLike, flags: number): Promise<FileHandle>;
     readlink(path: PathLike): Promise<string>;
     realpath(path: PathLike): Promise<string>;
@@ -181,9 +182,10 @@ async function assertPathInsideRoot(candidate: string, root: string): Promise<vo
 
 /**
  * Filesystem resolver that refuses every read. Used when file resolution was requested for an
- * inline schema and no root directory was supplied.
+ * inline schema and no root directory was supplied, or when the source path cannot be turned into
+ * a directory (`reason` then says why).
  */
-export function createRootlessFileResolver(): ResolverOptions {
+export function createRootlessFileResolver(reason = 'filesystem references require a root directory'): ResolverOptions {
   return {
     order: 100,
     canRead(file: FileInfo): boolean {
@@ -191,10 +193,7 @@ export function createRootlessFileResolver(): ResolverOptions {
     },
     read(file: FileInfo): never {
       const label = refLabel(file);
-      throw new ResolverError(
-        new Error(`Unable to resolve $ref pointer "${label}": filesystem references require a root directory`),
-        label,
-      );
+      throw new ResolverError(new Error(`Unable to resolve $ref pointer "${label}": ${reason}`), label);
     },
   };
 }
@@ -202,14 +201,18 @@ export function createRootlessFileResolver(): ResolverOptions {
 /**
  * Filesystem resolver that reads a file only when its real path stays inside `root`.
  *
- * Symlinks are not followed. Each path component is opened from the previous directory
- * descriptor, and the opened descriptor's kernel path is checked against the root before
- * any bytes are read. Replacing a directory with a symlink cannot redirect the read.
- * Platforms without `/proc/self/fd` refuse the read instead of opening by pathname. The
- * final component is opened nonblocking and checked with `fstat` before any bytes are
- * read, so a named pipe cannot stall the open. The root directory is `realpath`'d on
- * first read and reused for every `$ref` in the document, including nested files and
- * `$id` re-bases.
+ * Symlinks are not followed. On Linux each path component is opened from the previous directory
+ * descriptor through `/proc/self/fd`, and the opened descriptor's kernel path is checked against
+ * the root before any bytes are read, so replacing a directory with a symlink cannot redirect the
+ * read. Platforms without procfs (macOS, Windows) open the file with `O_NOFOLLOW` where available
+ * and then confirm that the parent directory still realpaths inside the root and that the opened
+ * descriptor is the same file (`dev` and `ino`) as the path that was checked. A process that can
+ * rewrite directories inside the root while the read runs could still race that check; a `$ref`
+ * on its own cannot.
+ *
+ * The final component is opened nonblocking and checked with `fstat` before any bytes are read, so
+ * a named pipe cannot stall the open. The root directory is `realpath`'d on first read and reused
+ * for every `$ref` in the document, including nested files and `$id` re-bases.
  */
 export function createSandboxedFileResolver(root: string): ResolverOptions {
   let rootRealPromise: Promise<string> | undefined;
@@ -221,8 +224,6 @@ export function createSandboxedFileResolver(root: string): ResolverOptions {
     },
     async read(file: FileInfo): Promise<Buffer> {
       const label = refLabel(file);
-      const fs = await nodeFs();
-      rootRealPromise ??= resolveRootDirectory(root);
 
       let absolute: string;
       try {
@@ -235,50 +236,120 @@ export function createSandboxedFileResolver(root: string): ResolverOptions {
         throw outsideDirectory(label);
       }
 
-      const rootReal = await rootRealPromise;
-      const located = await locateLexicalPath(absolute);
-      if (!isInsideRoot(rootReal, located)) {
-        throw outsideDirectory(label);
-      }
+      // Created only after the path checks above, which throw synchronously: a root lookup started
+      // earlier could reject with nothing awaiting it.
+      rootRealPromise ??= resolveRootDirectory(root);
 
-      if (!(await canPinDirectories(fs))) {
-        throw unverifiedDescriptor(label);
-      }
-
-      let handle: FileHandle;
+      let rootReal: string;
       try {
-        handle = await openInsideRoot(rootReal, located, fs);
+        rootReal = await rootRealPromise;
       } catch (err) {
-        if (isCode(err, 'ELOOP') || isCode(err, 'ENOTDIR')) {
-          throw outsideDirectory(label);
-        }
-
-        if (isEnoent(err)) {
-          const detail = (err as Error).message.includes('/proc/')
-            ? 'ENOENT: no such file or directory'
-            : (err as Error).message;
-          throw new ResolverError(new Error(`Error opening file ${absolute}: ${detail}`), label);
-        }
-
-        if (isCode(err, 'ENOTFILE')) {
-          throw new ResolverError(new Error(`Error opening file ${absolute}: not a file`), label);
-        }
-
-        throw err;
+        throw new ResolverError(err as Error, label);
       }
 
-      try {
-        const openedAt = await pathOfDescriptor(handle.fd);
-        if (!openedAt || !isInsideRoot(rootReal, openedAt)) {
-          throw outsideDirectory(label);
-        }
-
-        return await handle.readFile();
-      } finally {
-        await handle.close();
-      }
+      return readInsideRoot(rootReal, absolute, label);
     },
   };
+}
+
+/**
+ * Read `file` only when its real path stays inside `root`, with the same checks the sandboxed
+ * `$ref` resolver applies. A symlink at `file` itself is resolved first, so the caller's entry file
+ * may be a link as long as its target is inside `root`; symlinks below that are refused.
+ *
+ * Throws a `ResolverError` whose message says "outside the allowed directory" when the file
+ * escapes `root`.
+ */
+export async function readFileInsideRoot(file: string, root: string): Promise<Buffer> {
+  let absolute: string;
+  try {
+    absolute = toRawPath(file);
+  } catch {
+    throw outsideDirectory(file);
+  }
+
+  if (absolute.includes('\0')) {
+    throw outsideDirectory(file);
+  }
+
+  let rootReal: string;
+  try {
+    rootReal = await resolveRootDirectory(root);
+  } catch (err) {
+    throw new ResolverError(err as Error, file);
+  }
+
+  const fs = await nodeFs();
+  let real = absolute;
+  try {
+    real = await fs.promises.realpath(absolute);
+  } catch {
+    // A missing file falls through to the open, which reports it.
+  }
+
+  return readInsideRoot(rootReal, real, file);
+}
+
+/**
+ * Real path of a filesystem API source, so a source that is itself a symlink is read from (and
+ * jailed to the directory of) its target. Anything that cannot be resolved is returned unchanged.
+ */
+export async function realSourcePath(source: string): Promise<string> {
+  if (!isFilesystemReference(source)) {
+    return source;
+  }
+
+  try {
+    const fs = await nodeFs();
+    return await fs.promises.realpath(toRawPath(source));
+  } catch {
+    return source;
+  }
+}
+
+async function readInsideRoot(rootReal: string, absolute: string, label: string): Promise<Buffer> {
+  const fs = await nodeFs();
+
+  try {
+    const located = await locateLexicalPath(absolute);
+    if (!isInsideRoot(rootReal, located)) {
+      throw outsideDirectory(label);
+    }
+
+    const handle = (await canPinDirectories(fs))
+      ? await openThroughDescriptors(rootReal, located, fs)
+      : await openAndVerify(rootReal, located, fs);
+
+    try {
+      return await handle.readFile();
+    } finally {
+      await handle.close();
+    }
+  } catch (err) {
+    throw toResolverError(err, absolute, label);
+  }
+}
+
+/**
+ * Every failure becomes a `ResolverError` labelled with the `$ref`, matching the stock file
+ * resolver. Internal `/proc/self/fd/...` paths are dropped from Node's messages.
+ */
+function toResolverError(err: unknown, absolute: string, label: string): ResolverError {
+  if (err instanceof ResolverError) {
+    return err;
+  }
+
+  if (isCode(err, 'ELOOP') || isCode(err, 'ENOTDIR') || isCode(err, 'EOUTSIDE')) {
+    return outsideDirectory(label);
+  }
+
+  if (isCode(err, 'ENOTFILE')) {
+    return new ResolverError(new Error(`Error opening file ${absolute}: not a file`), label);
+  }
+
+  const message = err instanceof Error ? err.message : String(err);
+  const detail = message.replace(/,\s*\w+\s+'\/proc\/self\/fd\/[^']*'/g, '');
+  return new ResolverError(new Error(`Error opening file ${absolute}: ${detail}`), label);
 }
 
 let pinDirectories: Promise<boolean> | undefined;
@@ -296,13 +367,14 @@ function canPinDirectories(fs: NodeFS): Promise<boolean> {
 }
 
 /**
- * Open `located` by walking from `rootReal` through directory descriptors.
+ * Open `located` by walking from `rootReal` through directory descriptors, then confirm the
+ * kernel path of the result is inside the root.
  *
  * A symlink at any component fails closed, including one created after the containment check.
  * The final component uses `O_NONBLOCK` so a named pipe returns immediately and is rejected
  * by the file-type check instead of blocking the open.
  */
-async function openInsideRoot(rootReal: string, located: string, fs: NodeFS): Promise<FileHandle> {
+async function openThroughDescriptors(rootReal: string, located: string, fs: NodeFS): Promise<FileHandle> {
   const relative = path.relative(rootReal, located);
   const parts = relative === '' ? [] : relative.split(path.sep);
   if (!isInsideRoot(rootReal, located) || parts.some(part => part === '' || part === '.' || part === '..')) {
@@ -325,11 +397,52 @@ async function openInsideRoot(rootReal: string, located: string, fs: NodeFS): Pr
 
     await assertRegularFile(current);
 
+    const openedAt = await pathOfDescriptor(current.fd);
+    if (!openedAt || !isInsideRoot(rootReal, openedAt)) {
+      throw codedError('EOUTSIDE', 'outside');
+    }
+
     const opened = current;
     current = undefined;
     return opened;
   } finally {
     await current?.close();
+  }
+}
+
+/**
+ * Fallback for platforms without `/proc/self/fd`: open `located` by pathname without following a
+ * final symlink, then check after the open that nothing moved. The parent directory has to
+ * realpath to the same place `located` was built from, and the path has to name the same file
+ * (`dev` and `ino`) as the opened descriptor, so a component swapped for a symlink before the open
+ * is caught.
+ */
+async function openAndVerify(rootReal: string, located: string, fs: NodeFS): Promise<FileHandle> {
+  const handle = await fs.promises.open(located, openFlags(fs, false));
+
+  try {
+    const opened = await handle.stat({ bigint: true });
+    if (!opened.isFile()) {
+      throw codedError('ENOTFILE', 'not a file');
+    }
+
+    const parent = path.dirname(located);
+    const parentReal = await fs.promises.realpath(parent);
+    const linked = await fs.promises.lstat(located, { bigint: true });
+    if (
+      parentReal !== parent ||
+      !isInsideRoot(rootReal, parentReal) ||
+      linked.isSymbolicLink() ||
+      linked.dev !== opened.dev ||
+      linked.ino !== opened.ino
+    ) {
+      throw codedError('EOUTSIDE', 'outside');
+    }
+
+    return handle;
+  } catch (err) {
+    await handle.close();
+    throw err;
   }
 }
 
@@ -385,13 +498,6 @@ function refLabel(file: FileInfo): string {
 function outsideDirectory(ref: string): ResolverError {
   return new ResolverError(
     new Error(`Unable to resolve $ref pointer "${ref}": path is outside the allowed directory`),
-    ref,
-  );
-}
-
-function unverifiedDescriptor(ref: string): ResolverError {
-  return new ResolverError(
-    new Error(`Unable to resolve $ref pointer "${ref}": filesystem references cannot be verified on this platform`),
     ref,
   );
 }

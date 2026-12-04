@@ -5,7 +5,7 @@ import { pathToFileURL } from 'node:url';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { bundle, dereference } from '../../src/index.js';
+import { bundle, dereference, ResolverError, readFileInsideRoot } from '../../src/index.js';
 import { isInsideRoot, pathOfDescriptor } from '../../src/lib/file-root.js';
 
 const secretContents = 'SECRET_CONTENT_12345';
@@ -115,6 +115,7 @@ describe('filesystem `$ref` root', () => {
     fs.writeFileSync(path.join(root, 'pet.json'), JSON.stringify(pet));
 
     const sibling = writeSpec(root, './pet.json');
+
     await expect(dereference(sibling)).resolves.toMatchObject({
       paths: { '/pets': { get: { responses: { '200': { content: { 'application/json': { schema: pet } } } } } } },
     });
@@ -165,6 +166,7 @@ describe('filesystem `$ref` root', () => {
     );
 
     const escaped = writeSpec(root, `../${path.basename(outside)}/secret.json`);
+
     await expect(dereference(escaped)).rejects.toThrow(/outside the allowed directory/i);
   });
 
@@ -179,37 +181,43 @@ describe('filesystem `$ref` root', () => {
       fs.writeFileSync(path.join(dir, 'pet.json'), JSON.stringify(pet));
 
       const sibling = writeSpec(dir, './pet.json');
+
       // oxlint-disable-next-line no-await-in-loop -- each directory is a separate jail case
       await expect(dereference(sibling)).resolves.toMatchObject({
         paths: { '/pets': { get: { responses: { '200': { content: { 'application/json': { schema: pet } } } } } } },
       });
 
       const escaped = writeSpec(dir, '../secret.json', 'escape.json');
+
       // oxlint-disable-next-line no-await-in-loop -- each directory is a separate jail case
       await expect(dereference(escaped)).rejects.toThrow(/outside the allowed directory/i);
     }
   });
 
-  it('should resolve a descriptor opened through a directory symlink to its target', async () => {
-    const root = makeDir('oas-file-root-');
-    const outside = makeDir('oas-file-root-outside-');
-    fs.writeFileSync(path.join(root, 'pet.json'), '{"inside":true}');
-    fs.writeFileSync(path.join(outside, 'secret.json'), '{"leak":true}');
-    fs.symlinkSync(outside, path.join(root, 'alias'));
+  it.skipIf(!fs.existsSync('/proc/self/fd'))(
+    'should resolve a descriptor opened through a directory symlink to its target',
+    async () => {
+      const root = makeDir('oas-file-root-');
+      const outside = makeDir('oas-file-root-outside-');
+      fs.writeFileSync(path.join(root, 'pet.json'), '{"inside":true}');
+      fs.writeFileSync(path.join(outside, 'secret.json'), '{"leak":true}');
+      fs.symlinkSync(outside, path.join(root, 'alias'));
 
-    const rootReal = await fs.promises.realpath(root);
-    const inside = await fs.promises.open(path.join(root, 'pet.json'), 'r');
-    const escaped = await fs.promises.open(path.join(root, 'alias', 'secret.json'), 'r');
-    try {
-      const insidePath = await pathOfDescriptor(inside.fd);
-      const escapedPath = await pathOfDescriptor(escaped.fd);
-      expect(insidePath && isInsideRoot(rootReal, insidePath)).toBe(true);
-      expect(escapedPath && isInsideRoot(rootReal, escapedPath)).toBe(false);
-    } finally {
-      await inside.close();
-      await escaped.close();
-    }
-  });
+      const rootReal = await fs.promises.realpath(root);
+      const inside = await fs.promises.open(path.join(root, 'pet.json'), 'r');
+      const escaped = await fs.promises.open(path.join(root, 'alias', 'secret.json'), 'r');
+      try {
+        const insidePath = await pathOfDescriptor(inside.fd);
+        const escapedPath = await pathOfDescriptor(escaped.fd);
+
+        expect(insidePath && isInsideRoot(rootReal, insidePath)).toBe(true);
+        expect(escapedPath && isInsideRoot(rootReal, escapedPath)).toBe(false);
+      } finally {
+        await inside.close();
+        await escaped.close();
+      }
+    },
+  );
 
   it('should reject a named pipe inside the root without blocking', async () => {
     const root = makeDir('oas-file-root-');
@@ -343,5 +351,100 @@ describe('filesystem `$ref` root', () => {
     await expect(
       bundle(definitionWithRef('./pet.json'), { resolve: { file: true, fileRoot: root, fileBase: base } }),
     ).rejects.toThrow(/resolution base .* outside the allowed directory/i);
+  });
+
+  it('should read a source file that is a symlink and resolve `$ref`s next to its target', async () => {
+    const root = makeDir('oas-file-root-');
+    const target = path.join(root, 'v2');
+    fs.mkdirSync(target);
+    const pet = { type: 'object', title: 'Linked' };
+    fs.writeFileSync(path.join(target, 'pet.json'), JSON.stringify(pet));
+    writeSpec(target, './pet.json');
+    const link = path.join(root, 'openapi.json');
+    fs.symlinkSync(path.join(target, 'openapi.json'), link);
+
+    await expect(dereference(link)).resolves.toMatchObject({
+      paths: { '/pets': { get: { responses: { '200': { content: { 'application/json': { schema: pet } } } } } } },
+    });
+  });
+
+  it('should refuse a symlinked source whose target is outside `fileRoot`', async () => {
+    const root = makeDir('oas-file-root-');
+    const outside = makeDir('oas-file-root-outside-');
+    const target = writeSpec(outside, '#/components/schemas/Pet');
+    const link = path.join(root, 'openapi.json');
+    fs.symlinkSync(target, link);
+
+    await expect(dereference(link, { resolve: { fileRoot: root } })).rejects.toThrow(/outside the allowed directory/i);
+  });
+
+  it('should not leave an unhandled rejection when the root is missing and the `$ref` is rejected first', async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on('unhandledRejection', onUnhandled);
+
+    try {
+      await expect(
+        bundle(definitionWithRef('file://otherhost/x.json'), {
+          resolve: { file: true, fileRoot: path.join(os.tmpdir(), 'oas-file-root-does-not-exist') },
+        }),
+      ).rejects.toThrow(/outside the allowed directory/i);
+
+      await new Promise(resolve => {
+        setTimeout(resolve, 50);
+      });
+
+      expect(unhandled).toHaveLength(0);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
+
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'should report an unreadable file as a `ResolverError`',
+    async () => {
+      const root = makeDir('oas-file-root-');
+      const locked = path.join(root, 'pet.json');
+      fs.writeFileSync(locked, '{}');
+      fs.chmodSync(locked, 0o000);
+      const spec = writeSpec(root, './pet.json');
+
+      let thrown: unknown;
+      try {
+        await dereference(spec);
+      } catch (err) {
+        thrown = err;
+      } finally {
+        fs.chmodSync(locked, 0o600);
+      }
+
+      expect(thrown).toBeInstanceOf(ResolverError);
+      expect(String(thrown)).toMatch(/EACCES/);
+      expect(String(thrown)).not.toContain('/proc/');
+    },
+  );
+
+  it('should report a `file://` source with a remote host as a `ResolverError`', async () => {
+    await expect(dereference('file://otherhost/share/api.json')).rejects.toBeInstanceOf(ResolverError);
+  });
+
+  describe('readFileInsideRoot()', () => {
+    it('should read a file inside the root and refuse one outside it', async () => {
+      const root = makeDir('oas-file-root-');
+      const outside = makeDir('oas-file-root-outside-');
+      fs.writeFileSync(path.join(root, 'api.json'), '{"ok":true}');
+      fs.writeFileSync(path.join(outside, 'secret.json'), JSON.stringify(secretContents));
+      fs.symlinkSync(path.join(outside, 'secret.json'), path.join(root, 'link.json'));
+
+      await expect(readFileInsideRoot(path.join(root, 'api.json'), root)).resolves.toStrictEqual(
+        Buffer.from('{"ok":true}'),
+      );
+      await expect(readFileInsideRoot(path.join(outside, 'secret.json'), root)).rejects.toThrow(
+        /outside the allowed directory/i,
+      );
+      await expect(readFileInsideRoot(path.join(root, 'link.json'), root)).rejects.toThrow(
+        /outside the allowed directory/i,
+      );
+    });
   });
 });

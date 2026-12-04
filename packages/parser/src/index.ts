@@ -3,7 +3,7 @@ import type { APIDocument, ErrorDetails, ParserOptions, ValidationResult, Warnin
 import { $RefParser, dereferenceInternal, MissingPointerError } from '@apidevtools/json-schema-ref-parser';
 
 import { isOpenAPI, isSwagger } from './lib/assertions.js';
-import { resolveCallerBasePath } from './lib/file-root.js';
+import { realSourcePath, resolveCallerBasePath } from './lib/file-root.js';
 import { stripOrphanedIds } from './repair.js';
 import { convertOptionsForParser, normalizeArguments, repairSchema } from './util.js';
 import { validateSchema } from './validators/schema.js';
@@ -11,6 +11,7 @@ import { validateSpec, validateSpecPreSchema } from './validators/spec.js';
 
 export { MissingPointerError };
 export { ResolverError } from '@apidevtools/json-schema-ref-parser';
+export { readFileInsideRoot } from './lib/file-root.js';
 export type { ErrorDetails, ParserOptions, ValidationResult, WarningDetails };
 export type { APIDocument, OpenAPIDocument, SwaggerDocument } from './types.js';
 
@@ -32,8 +33,10 @@ async function argumentsForParser<S extends APIDocument>(
   schema: S | undefined;
   parserOptions: ReturnType<typeof convertOptionsForParser>;
 }> {
-  const args = normalizeArguments<S>(api);
-  const sourcePath = isFilesystemPathSource(api) ? api : undefined;
+  // A source that is itself a symlink is read from its target, and its directory is the default
+  // root. The caller chose that path, so the link is not treated like a `$ref` symlink.
+  const sourcePath = isFilesystemPathSource(api) ? await realSourcePath(api) : undefined;
+  const args = normalizeArguments<S>(sourcePath ?? api);
   const parserOptions = convertOptionsForParser(options, {
     allowFileResolution: sourcePath !== undefined,
     sourcePath,

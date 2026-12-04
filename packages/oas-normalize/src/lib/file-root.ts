@@ -1,70 +1,40 @@
 import fs from 'node:fs';
-import path from 'node:path';
 
-function isEnoent(err: unknown): boolean {
-  return typeof err === 'object' && err !== null && 'code' in err && err.code === 'ENOENT';
-}
+import { ResolverError, readFileInsideRoot } from '@readme/openapi-parser';
 
 /**
- * True when `candidate` is `rootReal` or a path inside it. Both arguments must be absolute.
+ * Throw when `pathsRoot` is missing or is not a directory.
  */
-function isInsideRoot(rootReal: string, candidate: string): boolean {
-  const relative = path.relative(rootReal, candidate);
-  return relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
-}
-
-/**
- * `realpath` of `absolute`, walking up to the nearest existing ancestor when the file is missing
- * so a missing path can still be rejected for leaving the root.
- */
-function locateRealPath(absolute: string): string {
-  try {
-    return fs.realpathSync(absolute);
-  } catch (err) {
-    if (!isEnoent(err)) {
-      throw err;
-    }
-  }
-
-  const parent = path.dirname(absolute);
-  if (parent === absolute) {
-    return absolute;
-  }
-
-  return path.join(locateRealPath(parent), path.basename(absolute));
-}
-
-/**
- * Resolve `pathsRoot` to a real directory at construction time, so a later `chdir` cannot move
- * the jail. The returned path is what filesystem `$ref`s are contained in.
- */
-export function resolvePathsRoot(root: string): string {
-  const resolved = path.resolve(root);
+export function assertPathsRoot(root: string): void {
   let real: string;
 
   try {
-    real = fs.realpathSync(resolved);
+    real = fs.realpathSync(root);
   } catch {
     throw new Error(`Root directory "${root}" is not accessible.`);
   }
 
-  const stat = fs.statSync(real);
-  if (!stat.isDirectory()) {
+  if (!fs.statSync(real).isDirectory()) {
     throw new Error(`Root directory "${root}" is not a directory.`);
   }
-
-  return real;
 }
 
 /**
- * Throw when `entry` realpaths outside `rootReal`.
+ * Read the entry file only when its real path stays inside `root`.
  *
- * Called before the entry file is read, so a path or symlink that escapes `pathsRoot` never
- * becomes file contents. The root path is omitted from the error.
+ * The read goes through the parser's sandboxed open, so the containment check and the read use
+ * the same descriptor and a path swapped for a symlink in between is refused. The root path is
+ * omitted from the error.
  */
-export function assertEntryInsideRoot(entry: string, rootReal: string): void {
-  const located = locateRealPath(path.resolve(entry));
-  if (!isInsideRoot(rootReal, located)) {
-    throw new Error(`File "${entry}" is outside the allowed directory.`);
+export async function readEntryInsideRoot(entry: string, root: string): Promise<string> {
+  try {
+    return (await readFileInsideRoot(entry, root)).toString();
+  } catch (err) {
+    if (err instanceof ResolverError && /outside the allowed directory/i.test(err.message)) {
+      // oxlint-disable-next-line preserve-caught-error -- this package's `lib` setting has no `ErrorOptions`, and the cause adds nothing the message lacks.
+      throw new Error(`File "${entry}" is outside the allowed directory.`);
+    }
+
+    throw err;
   }
 }
