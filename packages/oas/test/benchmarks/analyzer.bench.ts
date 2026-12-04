@@ -46,7 +46,7 @@ describe('per-operation analysis (docusign, 50 operations)', () => {
         // oxlint-disable-next-line no-await-in-loop
         await analyzer(reduced);
       }
-    }).run({ iterations: 3 });
+    }).run({ warmupIterations: 1, iterations: 3 });
   });
 
   test('analyzeOperation() against the full, unreduced definition', async ({ bench }) => {
