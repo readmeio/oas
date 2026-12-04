@@ -76,8 +76,8 @@
     "@readme/oas-examples": "file:../oas-examples",
     "@types/swagger2openapi": "^7.0.4",
     "@typescript/native": "npm:typescript@^7.0.2",
-    "nock": "^14.0.11",
-    "tsdown": "^0.23.5",
-    "vitest": "^5.1.0"
+    "nock": "^15.0.7",
+    "tsdown": "^0.23.8",
+    "vitest": "^5.1.2"
   }
 }

@@ -4,13 +4,13 @@
  * @license Apache-2.0
  * @see {@link https://github.com/swagger-api/swagger-ui/blob/master/test/unit/core/plugins/samples/fn.js}
  */
-import type { OASDocument, SchemaObject } from '../../src/types.js';
+import type { OpenAPIDocument, SchemaObject } from '../../src/types.js';
 
 import { describe, expect, it } from 'vitest';
 
 import sampleFromSchema from '../../src/samples/index.js';
 
-function withSchemas(schemas: Record<string, SchemaObject>): OASDocument {
+function withSchemas(schemas: Record<string, SchemaObject>): OpenAPIDocument {
   return { openapi: '3.1.0', info: { title: 'test', version: '1.0' }, paths: {}, components: { schemas } };
 }
 

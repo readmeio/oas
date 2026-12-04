@@ -1,4 +1,4 @@
-import type { OASDocument, SchemaObject } from '../../src/types.js';
+import type { OpenAPIDocument, SchemaObject } from '../../src/types.js';
 import type { JSONSchema4, JSONSchema7, JSONSchema7Definition, JSONSchema7TypeName } from 'json-schema';
 
 import petstoreSpec from '@readme/oas-examples/3.0/json/petstore.json' with { type: 'json' };
@@ -442,7 +442,7 @@ describe('toJSONSchema()', () => {
             },
           },
         },
-      } as unknown as OASDocument;
+      } as unknown as OpenAPIDocument;
 
       it('should return a plain $ref when there are no sibling properties', () => {
         const usedSchemas = new Map();
@@ -623,7 +623,7 @@ describe('toJSONSchema()', () => {
                   },
                 },
               },
-            } as OASDocument,
+            } as OpenAPIDocument,
             usedSchemas: new Map(),
           },
         );

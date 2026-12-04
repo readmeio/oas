@@ -1,5 +1,5 @@
 import type { toJSONSchemaOptions } from '../../lib/openapi-to-json-schema.js';
-import type { ExampleObject, OASDocument, ParameterObject, SchemaObject, SchemaWrapper } from '../../types.js';
+import type { ExampleObject, OpenAPIDocument, ParameterObject, SchemaObject, SchemaWrapper } from '../../types.js';
 import type { Operation } from '../index.js';
 
 import { getExtension, PARAMETER_ORDERING } from '../../extensions.js';
@@ -96,7 +96,7 @@ export interface getParametersAsJSONSchemaOptions {
 
 export function getParametersAsJSONSchema(
   operation: Operation,
-  api: OASDocument,
+  api: OpenAPIDocument,
   opts?: getParametersAsJSONSchemaOptions,
 ): SchemaWrapper[] | null {
   const seenRefs = new Set<string>();

@@ -1,4 +1,4 @@
-import type { MediaTypeObject, OASDocument } from '../../../src/types.js';
+import type { MediaTypeObject, OpenAPIDocument } from '../../../src/types.js';
 
 import { describe, expect, it } from 'vitest';
 
@@ -16,7 +16,7 @@ describe('getMediaTypeExamples()', () => {
             },
           },
         },
-      } as unknown as OASDocument;
+      } as unknown as OpenAPIDocument;
 
       const media: MediaTypeObject = {
         example: { $ref: '#/components/examples/UserPayload' },
@@ -41,7 +41,7 @@ describe('getMediaTypeExamples()', () => {
             },
           },
         },
-      } as unknown as OASDocument;
+      } as unknown as OpenAPIDocument;
 
       const media: MediaTypeObject = {
         example: [{ $ref: '#/components/examples/Row/value' }, { local: true }],
@@ -57,7 +57,7 @@ describe('getMediaTypeExamples()', () => {
     it('should return no examples when `example` stays a `$ref` after dereferencing fails', () => {
       const definition = {
         components: { examples: {} },
-      } as unknown as OASDocument;
+      } as unknown as OpenAPIDocument;
 
       const media: MediaTypeObject = {
         example: { $ref: '#/components/examples/DoesNotExist' },
@@ -69,7 +69,7 @@ describe('getMediaTypeExamples()', () => {
     it('should return no examples when a nested value still contains an unresolved `$ref`', () => {
       const definition = {
         components: { examples: {} },
-      } as unknown as OASDocument;
+      } as unknown as OpenAPIDocument;
 
       const media: MediaTypeObject = {
         example: {
@@ -81,7 +81,7 @@ describe('getMediaTypeExamples()', () => {
     });
 
     it('should leave a plain `example` value unchanged when it has no refs', () => {
-      const definition = {} as unknown as OASDocument;
+      const definition = {} as unknown as OpenAPIDocument;
 
       const media: MediaTypeObject = {
         example: { count: 3, tags: ['a', 'b'] },
@@ -104,7 +104,7 @@ describe('getMediaTypeExamples()', () => {
             },
           },
         },
-      } as unknown as OASDocument;
+      } as unknown as OpenAPIDocument;
 
       const media: MediaTypeObject = {
         examples: {
@@ -130,7 +130,7 @@ describe('getMediaTypeExamples()', () => {
             },
           },
         },
-      } as unknown as OASDocument;
+      } as unknown as OpenAPIDocument;
 
       const media: MediaTypeObject = {
         examples: {
@@ -153,7 +153,7 @@ describe('getMediaTypeExamples()', () => {
     it('should drop an `examples` entry when `value` still contains a `$ref` after deep dereference', () => {
       const definition = {
         components: { examples: {} },
-      } as unknown as OASDocument;
+      } as unknown as OpenAPIDocument;
 
       const media: MediaTypeObject = {
         examples: {
@@ -182,7 +182,7 @@ describe('getMediaTypeExamples()', () => {
             Part: { value: { n: 2 } },
           },
         },
-      } as unknown as OASDocument;
+      } as unknown as OpenAPIDocument;
 
       const media: MediaTypeObject = {
         examples: {
@@ -213,7 +213,7 @@ describe('getMediaTypeExamples()', () => {
           Part: { value: { n: 2 } },
         },
       },
-    } as unknown as OASDocument;
+    } as unknown as OpenAPIDocument;
 
     it('should support `dataValue` on Example Objects', () => {
       const media: MediaTypeObject = {

@@ -1,4 +1,4 @@
-import type { ComponentsObject, OASDocument, OperationObject, PathsObject } from '../../src/types.js';
+import type { ComponentsObject, OpenAPIDocument, OperationObject, PathsObject } from '../../src/types.js';
 
 import Oas from '../../src/index.js';
 
@@ -15,7 +15,7 @@ export function createOasForOperation(operation: OperationObject, components?: C
         get: operation,
       },
     },
-  } as OASDocument;
+  } as OpenAPIDocument;
 
   if (components) {
     schema.components = components;
@@ -35,7 +35,7 @@ export function createOasForPaths(paths: PathsObject, components?: ComponentsObj
     paths: {
       ...paths,
     },
-  } as OASDocument;
+  } as OpenAPIDocument;
 
   if (components) {
     schema.components = components;
@@ -47,7 +47,7 @@ export function createOasForPaths(paths: PathsObject, components?: ComponentsObj
 /**
  * Creates a base OAS document structure with empty paths and optional schemas.
  */
-export function createOASDocument(schemas?: Record<string, unknown>): OASDocument {
+export function createOASDocument(schemas?: Record<string, unknown>): OpenAPIDocument {
   return {
     openapi: '3.0.3',
     info: { title: 'Test', version: '1.0.0' },
@@ -57,7 +57,7 @@ export function createOASDocument(schemas?: Record<string, unknown>): OASDocumen
         schemas: schemas as Record<string, unknown>,
       },
     }),
-  } as OASDocument;
+  } as OpenAPIDocument;
 }
 
 /**

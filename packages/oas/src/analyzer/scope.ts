@@ -1,4 +1,4 @@
-import type { OASDocument, OpenAPIDocumentWithWebhooks, PathItemObject } from '../types.js';
+import type { OpenAPIDocument, OpenAPIDocumentWithWebhooks, PathItemObject } from '../types.js';
 
 import jsonPointer from 'jsonpointer';
 
@@ -25,7 +25,7 @@ function canonicalizeRefPointer($ref: string): string {
  * Intermediate aliases and percent-encoded fragments must not become scope anchors — analysis
  * queries report locations under the terminal, decoded target.
  */
-function resolvePathItemTargetPointer(raw: unknown, definition: OASDocument): string | undefined {
+function resolvePathItemTargetPointer(raw: unknown, definition: OpenAPIDocument): string | undefined {
   if (!isRef(raw)) {
     return undefined;
   }
@@ -105,7 +105,7 @@ export interface OperationScope {
  * Resolve a Path Item that may be a `$ref` (including OpenAPI 3.1 `components.pathItems`) without
  * mutating the authored definition. Returns `undefined` when the pointer cannot be followed.
  */
-function resolvePathItem(raw: unknown, definition: OASDocument): PathItemObject | undefined {
+function resolvePathItem(raw: unknown, definition: OpenAPIDocument): PathItemObject | undefined {
   const resolved = dereferenceRef(raw, definition);
   if (!resolved || typeof resolved !== 'object' || isRef(resolved)) {
     return undefined;
@@ -123,7 +123,7 @@ function resolvePathItem(raw: unknown, definition: OASDocument): PathItemObject 
  * requiring a prebuilt map of every possible reference.
  *
  */
-function accumulateReachableRefs(definition: OASDocument, seeds: Iterable<string>): Set<string> {
+function accumulateReachableRefs(definition: OpenAPIDocument, seeds: Iterable<string>): Set<string> {
   const reachable = new Set<string>();
   const queue = [...seeds];
 
@@ -197,7 +197,7 @@ function collectSecuritySchemeRefs(security: unknown): string[] {
  * without requiring the definition to be reduced down first.
  *
  */
-export function computeOperationScope(definition: OASDocument, path: string, method: string): OperationScope {
+export function computeOperationScope(definition: OpenAPIDocument, path: string, method: string): OperationScope {
   const pathKey = resolveKey(Object.keys(definition.paths || {}), path);
   if (!pathKey) {
     throw new Error(`Path \`${path}\` not found.`);

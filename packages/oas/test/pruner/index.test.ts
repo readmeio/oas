@@ -1,4 +1,4 @@
-import type { OAS31Document, OASDocument } from '../../src/types.js';
+import type { OAS31Document, OpenAPIDocument } from '../../src/types.js';
 
 import webhooks from '@readme/oas-examples/3.1/json/webhooks.json' with { type: 'json' };
 import toBeAValidOpenAPIDefinition from 'jest-expect-openapi';
@@ -21,7 +21,7 @@ expect.extend({ toBeAValidOpenAPIDefinition });
 
 describe('OpenAPIPruner', () => {
   it('removes paths and operations together with dependencies that are no longer reachable', async () => {
-    const definition = pruner as OASDocument;
+    const definition = pruner as OpenAPIDocument;
     const original = structuredClone(definition);
 
     const pruned = OpenAPIPruner.init(definition)
@@ -66,7 +66,7 @@ describe('OpenAPIPruner', () => {
   });
 
   it('removes path and webhook operations by tag together with unreachable dependencies', async () => {
-    const pruned = OpenAPIPruner.init(pruner as OASDocument)
+    const pruned = OpenAPIPruner.init(pruner as OpenAPIDocument)
       .removeTag('INTERNAL')
       .prune();
 
@@ -97,7 +97,7 @@ describe('OpenAPIPruner', () => {
     expect(webhookPruned).not.toHaveProperty('webhooks');
     expect(webhookPruned).not.toHaveProperty('components');
 
-    const combinedPruned = OpenAPIPruner.init(pruner as OASDocument)
+    const combinedPruned = OpenAPIPruner.init(pruner as OpenAPIDocument)
       .removeTag('internal')
       .removeOperation('/pets', 'get')
       .prune();
@@ -105,7 +105,7 @@ describe('OpenAPIPruner', () => {
     expect(combinedPruned.paths).not.toHaveProperty('/pets');
     expect(combinedPruned.paths).not.toHaveProperty('/admin');
 
-    const metadataPruned = OpenAPIPruner.init(tagFilterCommonParameters as OASDocument)
+    const metadataPruned = OpenAPIPruner.init(tagFilterCommonParameters as OpenAPIDocument)
       .removeTag('public')
       .prune();
 
@@ -120,7 +120,7 @@ describe('OpenAPIPruner', () => {
   });
 
   it('retains authored-empty Path Items and common parameter refs from operationless Path Items', async () => {
-    const pruned = OpenAPIPruner.init(pruner as OASDocument).prune();
+    const pruned = OpenAPIPruner.init(pruner as OpenAPIDocument).prune();
 
     await expect(pruned).toBeAValidOpenAPIDefinition();
     expect(pruned.paths?.['/operationless']?.parameters).toStrictEqual([
@@ -140,7 +140,7 @@ describe('OpenAPIPruner', () => {
   });
 
   it('returns an empty paths object when every operation is removed', async () => {
-    const definition = securityRootLevel as OASDocument;
+    const definition = securityRootLevel as OpenAPIDocument;
     const pruned = OpenAPIPruner.init(definition)
       .removeOperation('/anything/apiKey', 'get')
       .removeOperation('/anything/apiKey', 'post')
@@ -174,7 +174,7 @@ describe('OpenAPIPruner', () => {
   });
 
   it('removes operations by authored or generated operation ID together with other filters', async () => {
-    const definition = structuredClone(pruner) as OASDocument;
+    const definition = structuredClone(pruner) as OpenAPIDocument;
     const pets = definition.paths?.['/pets'];
     if (!pets || isRef(pets) || !pets.get) {
       assert.fail('Pet operations are missing from the test fixture.');
@@ -268,7 +268,7 @@ describe('OpenAPIPruner', () => {
   });
 
   it('does not narrow a whole-path or whole-webhook removal to a single operation', () => {
-    const pathPruned = OpenAPIPruner.init(pruner as OASDocument)
+    const pathPruned = OpenAPIPruner.init(pruner as OpenAPIDocument)
       .removePath('/pets')
       .removeOperation('/pets', 'get')
       .prune();
@@ -284,7 +284,7 @@ describe('OpenAPIPruner', () => {
   });
 
   it('refuses to remove an operation referenced by a surviving operation', () => {
-    const definition = refEndpointToEndpoint as OASDocument;
+    const definition = refEndpointToEndpoint as OpenAPIDocument;
 
     expect(() => OpenAPIPruner.init(definition).removeOperation('/endpoint1', 'get').prune()).toThrow(
       'Cannot remove operation `GET /endpoint1` because it is referenced.',
@@ -410,7 +410,7 @@ describe('OpenAPIPruner', () => {
           PetList: { type: 'array', items: { type: 'string' } },
         },
       },
-    } as OASDocument;
+    } as OpenAPIDocument;
 
     const pruned = OpenAPIPruner.init(definition).removeOperation('/pets/search', 'query').prune();
 
@@ -426,7 +426,7 @@ describe('OpenAPIPruner', () => {
 
   describe('OpenAPI 3.2 `additionalOperations`', () => {
     it('removes operations within `additionalOperations` and cleans up what they referenced', async () => {
-      const pruned = OpenAPIPruner.init(additionalOperations as OASDocument)
+      const pruned = OpenAPIPruner.init(additionalOperations as OpenAPIDocument)
         .removeOperation('/files/{id}', 'copy')
         .removeOperation('/files/{id}', 'LOCK')
         .removePath('/documents')
@@ -451,7 +451,7 @@ describe('OpenAPIPruner', () => {
     });
 
     it('retains the components that surviving `additionalOperations` reference', async () => {
-      const pruned = OpenAPIPruner.init(additionalOperations as OASDocument)
+      const pruned = OpenAPIPruner.init(additionalOperations as OpenAPIDocument)
         .removeOperation('/files/{id}', 'get')
         .removeOperationId('lockFile')
         .removePath('/documents')
@@ -476,7 +476,7 @@ describe('OpenAPIPruner', () => {
     });
 
     it('retains the components that a surviving webhook `additionalOperations` entry references', async () => {
-      const pruned = OpenAPIPruner.init(additionalOperations as OASDocument)
+      const pruned = OpenAPIPruner.init(additionalOperations as OpenAPIDocument)
         .removePath('/files/{id}')
         .removePath('/documents')
         .prune();
@@ -491,7 +491,7 @@ describe('OpenAPIPruner', () => {
     });
 
     it('refuses to remove an `additionalOperations` entry that is referenced', () => {
-      const definition = structuredClone(additionalOperations) as OASDocument;
+      const definition = structuredClone(additionalOperations) as OpenAPIDocument;
       definition.paths!['/documents']!.additionalOperations!.COPY.responses['201'] = {
         $ref: '#/paths/~1files~1{id}/additionalOperations/COPY/responses/201',
       };

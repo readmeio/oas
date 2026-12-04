@@ -5,7 +5,7 @@ import { getAuth, getByScheme } from '../../src/lib/get-auth.js';
 import invalidComponentSchemaNames from '../__datasets__/invalid-component-schema-names.json' with { type: 'json' };
 import multipleSecurities from '../__datasets__/multiple-securities.json' with { type: 'json' };
 
-// We need to forcetype this definition to an OASDocument because it's got weird use cases in it
+// We need to forcetype this definition to an OpenAPIDocument because it's got weird use cases in it
 // and isn't actually a valid to the spec.
 const oas = Oas.init(multipleSecurities);
 

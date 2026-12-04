@@ -1,4 +1,4 @@
-import type { OASDocument } from '../../src/types.js';
+import type { OpenAPIDocument } from '../../src/types.js';
 
 import toBeAValidOpenAPIDefinition from 'jest-expect-openapi';
 import { describe, expect, it } from 'vitest';
@@ -13,7 +13,7 @@ expect.extend({ toBeAValidOpenAPIDefinition });
 describe('reducer (docusign circular refs)', () => {
   // Sanity check to ensure that this API definition does in fact contain circular references.
   it('should contain circular references', async () => {
-    const analyzerResult = await analyzer(structuredClone(docusign) as OASDocument, ['circularRefs']);
+    const analyzerResult = await analyzer(structuredClone(docusign) as OpenAPIDocument, ['circularRefs']);
 
     expect(analyzerResult.circularRefs).toStrictEqual({
       present: true,
@@ -120,7 +120,7 @@ describe('reducer (docusign circular refs)', () => {
 
   describe('and we have an operation that does not contain any circular references (but lives in a file that does)', () => {
     it('should have reduced and preserved all used references', async () => {
-      const reduced = OpenAPIReducer.init(docusign as OASDocument)
+      const reduced = OpenAPIReducer.init(docusign as OpenAPIDocument)
         .byOperation('/v2.1/accounts/{accountId}/envelopes/{envelopeId}/views/edit', 'post')
         .reduce();
 
@@ -167,7 +167,7 @@ describe('reducer (docusign circular refs)', () => {
 
   describe('and we have an operation that contains circular references', () => {
     it('should have reduced and preserved all used references', async () => {
-      const reduced = OpenAPIReducer.init(docusign as OASDocument)
+      const reduced = OpenAPIReducer.init(docusign as OpenAPIDocument)
         .byOperation('/v2.1/accounts/{accountId}/envelopes/{envelopeId}', 'get')
         .reduce();
 

@@ -40,6 +40,6 @@
   },
   "devDependencies": {
     "@typescript/native": "npm:typescript@^7.0.2",
-    "tsdown": "^0.23.5"
+    "tsdown": "^0.23.8"
   }
 }

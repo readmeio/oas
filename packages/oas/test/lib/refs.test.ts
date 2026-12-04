@@ -1,4 +1,4 @@
-import type { OASDocument, SchemaObject } from '../../src/types.js';
+import type { OpenAPIDocument, SchemaObject } from '../../src/types.js';
 
 import petstore from '@readme/oas-examples/3.0/json/petstore.json' with { type: 'json' };
 import { describe, expect, it } from 'vitest';
@@ -48,7 +48,7 @@ describe('#dereferenceRef()', () => {
   it('should return non-ref value as-is', () => {
     const schema = { type: 'string', description: 'A string' };
     expect(dereferenceRef(schema)).toBe(schema);
-    expect(dereferenceRef(schema, petstore as OASDocument)).toBe(schema);
+    expect(dereferenceRef(schema, petstore as OpenAPIDocument)).toBe(schema);
   });
 
   it('should return `$ref` as-is when no definition is provided', () => {
@@ -57,7 +57,7 @@ describe('#dereferenceRef()', () => {
   });
 
   it('should dereference a `$ref` when definition is provided', () => {
-    expect(dereferenceRef({ $ref: '#/components/schemas/Pet' }, petstore as OASDocument)).toStrictEqual(
+    expect(dereferenceRef({ $ref: '#/components/schemas/Pet' }, petstore as OpenAPIDocument)).toStrictEqual(
       petstore.components.schemas.Pet,
     );
   });
@@ -71,7 +71,7 @@ describe('#dereferenceRef()', () => {
               'Pet/Error': petstore.components.schemas.ApiResponse,
             },
           },
-        } as unknown as OASDocument),
+        } as unknown as OpenAPIDocument),
       ).toStrictEqual(petstore.components.schemas.ApiResponse);
     });
 
@@ -86,7 +86,7 @@ describe('#dereferenceRef()', () => {
               'Pet~1Error': {},
             },
           },
-        } as unknown as OASDocument),
+        } as unknown as OpenAPIDocument),
       ).toBe(ref);
     });
   });
@@ -101,7 +101,7 @@ describe('#dereferenceRef()', () => {
             Outer: { $ref: '#/components/schemas/Middle' },
           },
         },
-      } as unknown as OASDocument),
+      } as unknown as OpenAPIDocument),
     ).toStrictEqual({
       type: 'string',
     });
@@ -110,12 +110,12 @@ describe('#dereferenceRef()', () => {
   describe('and dereferencing fails', () => {
     it('should return original `$ref` the referenced path doesnt exist', () => {
       const ref = { $ref: '#/components/schemas/Nonexistent' };
-      expect(dereferenceRef(ref, petstore as OASDocument)).toStrictEqual(ref);
+      expect(dereferenceRef(ref, petstore as OpenAPIDocument)).toStrictEqual(ref);
     });
 
     it('should return original `$ref` when the ref is in an invalid format', () => {
       const ref = { $ref: 'some-other-ref' };
-      expect(dereferenceRef(ref, petstore as OASDocument)).toStrictEqual(ref);
+      expect(dereferenceRef(ref, petstore as OpenAPIDocument)).toStrictEqual(ref);
     });
   });
 
@@ -130,7 +130,7 @@ describe('#dereferenceRef()', () => {
               SelfRef: { $ref: '#/components/schemas/SelfRef' },
             },
           },
-        } as unknown as OASDocument),
+        } as unknown as OpenAPIDocument),
       ).toStrictEqual(ref);
     });
 
@@ -141,7 +141,7 @@ describe('#dereferenceRef()', () => {
             SelfRef: { $ref: '#/components/schemas/SelfRef' },
           },
         },
-      } as unknown as OASDocument;
+      } as unknown as OpenAPIDocument;
       const ref = { $ref: '#/components/schemas/SelfRef' };
       const seenRefs = new Set<string>();
 
@@ -172,7 +172,7 @@ describe('#dereferenceRefDeep()', () => {
           Outer: { type: 'object', properties: { inner: { $ref: '#/components/schemas/Inner' } } },
         },
       },
-    } as unknown as OASDocument;
+    } as unknown as OpenAPIDocument;
 
     expect(dereferenceRefDeep({ $ref: '#/components/schemas/Outer' }, api)).toStrictEqual({
       type: 'object',
@@ -198,7 +198,7 @@ describe('#dereferenceRefDeep()', () => {
           Row: rowSchema,
         },
       },
-    } as unknown as OASDocument;
+    } as unknown as OpenAPIDocument;
 
     expect(dereferenceRefDeep([{ $ref: '#/components/schemas/Row' }, { plain: true }], api)).toStrictEqual([
       rowSchema,
@@ -213,7 +213,7 @@ describe('#dereferenceRefDeep()', () => {
           Payload: { type: 'object', properties: { id: { type: 'integer' } } },
         },
       },
-    } as unknown as OASDocument;
+    } as unknown as OpenAPIDocument;
 
     expect(
       dereferenceRefDeep(
@@ -242,7 +242,7 @@ describe('#dereferenceRefDeep()', () => {
           B: { $ref: '#/components/schemas/A' },
         },
       },
-    } as unknown as OASDocument;
+    } as unknown as OpenAPIDocument;
 
     const out = dereferenceRefDeep({ $ref: '#/components/schemas/A' }, circular);
     expect(out).toStrictEqual({
@@ -252,7 +252,7 @@ describe('#dereferenceRefDeep()', () => {
 
   it('should leave an invalid nested `$ref` unchanged when lookup fails', () => {
     const ref = { $ref: '#/components/schemas/Nope' };
-    expect(dereferenceRefDeep({ x: ref }, petstore as OASDocument)).toStrictEqual({ x: ref });
+    expect(dereferenceRefDeep({ x: ref }, petstore as OpenAPIDocument)).toStrictEqual({ x: ref });
   });
 
   it('should use a single instance of the `seenRefs` set across all recursive calls', () => {
@@ -264,7 +264,7 @@ describe('#dereferenceRefDeep()', () => {
           Root: { $ref: '#/components/schemas/Leaf' },
         },
       },
-    } as unknown as OASDocument;
+    } as unknown as OpenAPIDocument;
 
     dereferenceRefDeep({ $ref: '#/components/schemas/Root' }, api, seen);
     expect(seen.has('#/components/schemas/Root')).toBe(true);

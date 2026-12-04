@@ -1,4 +1,4 @@
-import type { DiscriminatorChildrenMap, DiscriminatorObject, OASDocument, SchemaObject } from '../types.js';
+import type { DiscriminatorChildrenMap, DiscriminatorObject, OpenAPIDocument, SchemaObject } from '../types.js';
 
 import { isRef } from '../types.js';
 
@@ -56,7 +56,7 @@ function allOfReferencesSchema(schema: SchemaObject, targetSchemaName: string): 
  * @param api The OpenAPI definition to process (before dereferencing).
  * @returns Maps of discriminator schema names to their child schema names and `$ref` pointers.
  */
-export function findDiscriminatorChildren(definition: Pick<OASDocument, 'components'>): {
+export function findDiscriminatorChildren(definition: Pick<OpenAPIDocument, 'components'>): {
   children: DiscriminatorChildrenMap;
   refs: Map<string, string>;
 } {
@@ -142,7 +142,7 @@ export function findDiscriminatorChildren(definition: Pick<OASDocument, 'compone
  * @param getOrAddSchema Callback that resolves, converts, and adds a schema by name; returns the converted schema or undefined.
  */
 export function applyDiscriminatorOneOfToUsedSchemas(
-  definition: Pick<OASDocument, 'components'>,
+  definition: Pick<OpenAPIDocument, 'components'>,
   usedSchemas: Map<string, SchemaObject>,
   getOrAddSchema: (ref: string) => SchemaObject | undefined,
 ): void {

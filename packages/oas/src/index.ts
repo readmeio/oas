@@ -2,7 +2,7 @@ import type { Extensions } from './extensions.js';
 import type { OperationMatch, PathItemMatch, SplitUrlResult } from './lib/urls.js';
 import type {
   AuthForHAR,
-  OASDocument,
+  OpenAPIDocument,
   OperationMethod,
   OperationObject,
   PathItemObject,
@@ -73,7 +73,7 @@ export default class Oas {
   /**
    * The current OpenAPI definition.
    */
-  api: OASDocument;
+  api: OpenAPIDocument;
 
   /**
    * The current user that we should use when pulling auth tokens from security schemes.
@@ -85,12 +85,12 @@ export default class Oas {
    * @param user The information about a user that we should use when pulling auth tokens from
    *    security schemes.
    */
-  constructor(oas: OASDocument | string, user?: User) {
+  constructor(oas: OpenAPIDocument | string, user?: User) {
     if (typeof oas === 'string') {
       // oxlint-disable-next-line readme/json-parse-try-catch -- If this fails we should fail.
-      this.api = (JSON.parse(oas) || {}) as OASDocument;
+      this.api = (JSON.parse(oas) || {}) as OpenAPIDocument;
     } else {
-      this.api = oas || ({} as OASDocument);
+      this.api = oas || ({} as OpenAPIDocument);
     }
 
     this.user = user || {};
@@ -99,14 +99,14 @@ export default class Oas {
   /**
    * This will initialize a new instance of the `Oas` class. This method is useful if you're using
    * Typescript and are attempting to supply an untyped JSON object into `Oas` as it will force-type
-   * that object to an `OASDocument` for you.
+   * that object to an `OpenAPIDocument` for you.
    *
    * @param oas An OpenAPI definition.
    * @param user The information about a user that we should use when pulling auth tokens from
    *    security schemes.
    */
-  static init(oas: OASDocument | Record<string, unknown>, user?: User): Oas {
-    return new Oas(oas as OASDocument, user);
+  static init(oas: OpenAPIDocument | Record<string, unknown>, user?: User): Oas {
+    return new Oas(oas as OpenAPIDocument, user);
   }
 
   /**
@@ -124,7 +124,7 @@ export default class Oas {
    * Retrieve the current OpenAPI API Definition.
    *
    */
-  getDefinition(): OASDocument {
+  getDefinition(): OpenAPIDocument {
     return this.api;
   }
 

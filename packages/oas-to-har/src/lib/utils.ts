@@ -1,4 +1,4 @@
-import type { OASDocument, ParameterObject, SchemaObject } from 'oas/types';
+import type { OpenAPIDocument, ParameterObject, SchemaObject } from 'oas/types';
 
 import { isRef } from 'oas/types';
 import { dereferenceRef, dereferenceRefDeep, getParameterContentType as getParameterContentTypeUtil } from 'oas/utils';
@@ -51,7 +51,7 @@ interface SubschemaEntry {
 
 function getSubschemas(
   schema: SchemaObject,
-  api: OASDocument,
+  api: OpenAPIDocument,
   opts: Options,
   seenRefs: Set<string> = new Set(),
 ): SubschemaEntry[] | false {
@@ -188,7 +188,7 @@ function getSubschemas(
 export function getTypedFormatsInSchema(
   format: 'binary' | 'json',
   schema: SchemaObject,
-  api: OASDocument,
+  api: OpenAPIDocument,
   opts: Options,
   seenRefs: Set<string> = new Set(),
 ): (boolean | string)[] | boolean | string {
@@ -288,7 +288,7 @@ export function getParameterContentType(param: ParameterObject): string | null {
 export function getParameterContentSchema(
   param: ParameterObject,
   contentType: string,
-  api?: OASDocument,
+  api?: OpenAPIDocument,
 ): SchemaObject | null {
   if (!param.content) {
     return null;
@@ -382,7 +382,7 @@ function getAdditionalPropertiesSchema(schema: SchemaObject): SchemaObject | und
 
 function mergePropertiesFromAllOf(
   allOf: SchemaObject[],
-  api: OASDocument,
+  api: OpenAPIDocument,
   seenRefs: Set<string>,
 ): Record<string, SchemaObject> | undefined {
   const merged: Record<string, SchemaObject> = {};
@@ -402,7 +402,7 @@ function mergePropertiesFromAllOf(
 
 function collectSchemaObjectProperties(
   schema: SchemaObject,
-  api: OASDocument,
+  api: OpenAPIDocument,
   seenRefs: Set<string>,
 ): Record<string, SchemaObject> | undefined {
   let node: SchemaObject | undefined = schema;
@@ -469,7 +469,7 @@ function getPolymorphicSchema(node: SchemaObject): SchemaObject[] | null {
  * as close to a best match as possible, however having more data in our payload would give us more
  * insight into which branch is what the user wants.
  */
-function pickPolymorphicBranch(alternatives: SchemaObject[], keys: string[], api: OASDocument): SchemaObject {
+function pickPolymorphicBranch(alternatives: SchemaObject[], keys: string[], api: OpenAPIDocument): SchemaObject {
   if (!keys.length) {
     return alternatives[0];
   }
@@ -496,7 +496,7 @@ function pickPolymorphicBranch(alternatives: SchemaObject[], keys: string[], api
  * Resolve a request-body JSON Schema against a concrete payload.
  *
  */
-export function getSafeRequestBody(schema: SchemaObject, payload: unknown, api: OASDocument): SchemaObject {
+export function getSafeRequestBody(schema: SchemaObject, payload: unknown, api: OpenAPIDocument): SchemaObject {
   // This isn't ideal but let's do a full dereference of our current schema so we can quickly pick
   // up and determine the polymorphic branch we need to use for this payload.
   let resolved = dereferenceRefDeep(schema, api);
@@ -542,7 +542,7 @@ export function getSafeRequestBody(schema: SchemaObject, payload: unknown, api: 
 export function parseJSONStringsInBodyWithSchema(
   obj: unknown,
   schema: SchemaObject | undefined,
-  api: OASDocument,
+  api: OpenAPIDocument,
   seenRefs: Set<string> = new Set(),
 ): unknown {
   // If there's no schema then we should parse any strings that look like JSON.

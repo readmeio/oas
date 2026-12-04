@@ -1,4 +1,4 @@
-import type { MediaTypeObject, OASDocument } from '../../types.js';
+import type { MediaTypeObject, OpenAPIDocument } from '../../types.js';
 import type { ExampleObject as OpenAPI32ExampleObject } from '@scalar/openapi-types/3.2';
 
 import { exampleValue } from '../../lib/example-value.js';
@@ -44,7 +44,7 @@ export interface MediaTypeExample {
 export function getMediaTypeExamples(
   mediaType: string,
   mediaTypeObject: MediaTypeObject,
-  definition: OASDocument,
+  definition: OpenAPIDocument,
   opts: {
     /**
      * If you wish to include data that's flagged as `readOnly`.

@@ -1,4 +1,4 @@
-import type { OASDocument } from '../../src/types.js';
+import type { OpenAPIDocument } from '../../src/types.js';
 
 import petstore from '@readme/oas-examples/3.0/json/petstore.json' with { type: 'json' };
 import webhooksSpec from '@readme/oas-examples/3.1/json/webhooks.json' with { type: 'json' };
@@ -10,13 +10,13 @@ import additionalOperationsSpec from '../__datasets__/additional-operations.json
 
 describe('#analyzer()', () => {
   it('should should analyzer an OpenAPI definition', async () => {
-    await expect(analyzer(petstore as OASDocument)).resolves.toMatchSnapshot();
+    await expect(analyzer(petstore as OpenAPIDocument)).resolves.toMatchSnapshot();
   });
 });
 
 describe('#analyzeOperation()', () => {
   it('should query for everything by default', async () => {
-    const analysis = await analyzeOperation(petstore as OASDocument, {
+    const analysis = await analyzeOperation(petstore as OpenAPIDocument, {
       method: 'post',
       path: '/user/createWithArray',
     });
@@ -25,7 +25,7 @@ describe('#analyzeOperation()', () => {
   });
 
   it('should support supplying a specific query', async () => {
-    const analysis = await analyzeOperation(petstore as OASDocument, {
+    const analysis = await analyzeOperation(petstore as OpenAPIDocument, {
       method: 'post',
       path: '/pet',
       query: ['references'],
@@ -37,7 +37,7 @@ describe('#analyzeOperation()', () => {
   });
 
   it('should scope `references` down to just what the operation (and anything it references) uses', async () => {
-    const analysis = await analyzeOperation(petstore as OASDocument, { method: 'post', path: '/pet' });
+    const analysis = await analyzeOperation(petstore as OpenAPIDocument, { method: 'post', path: '/pet' });
 
     expect(analysis.references).toStrictEqual({
       present: true,
@@ -52,27 +52,27 @@ describe('#analyzeOperation()', () => {
   });
 
   it('should scope `securityTypes` down to just the scheme that the operation uses', async () => {
-    const addPet = await analyzeOperation(petstore as OASDocument, { method: 'post', path: '/pet' });
+    const addPet = await analyzeOperation(petstore as OpenAPIDocument, { method: 'post', path: '/pet' });
     expect(addPet.securityTypes?.found).toStrictEqual(['oauth2']);
 
-    const getPetById = await analyzeOperation(petstore as OASDocument, { method: 'get', path: '/pet/{petId}' });
+    const getPetById = await analyzeOperation(petstore as OpenAPIDocument, { method: 'get', path: '/pet/{petId}' });
     expect(getPetById.securityTypes?.found).toStrictEqual(['apiKey']);
   });
 
   it('should report an operation total of 1, since a scoped analysis is only ever one operation', async () => {
-    const analysis = await analyzeOperation(petstore as OASDocument, { method: 'post', path: '/pet' });
+    const analysis = await analyzeOperation(petstore as OpenAPIDocument, { method: 'post', path: '/pet' });
     expect(analysis.operationTotal?.found).toBe(1);
   });
 
   it('should not require the definition to be reduced down first', async () => {
-    const analysis = await analyzeOperation(petstore as OASDocument, { method: 'get', path: '/store/inventory' });
+    const analysis = await analyzeOperation(petstore as OpenAPIDocument, { method: 'get', path: '/store/inventory' });
 
     expect(analysis.references?.present).toBe(false);
     expect(analysis.securityTypes?.found).toStrictEqual(['apiKey']);
   });
 
   it('should throw for an operation that does not exist', async () => {
-    await expect(analyzeOperation(petstore as OASDocument, { method: 'get', path: '/nope' })).rejects.toThrow(
+    await expect(analyzeOperation(petstore as OpenAPIDocument, { method: 'get', path: '/nope' })).rejects.toThrow(
       'Path `/nope` not found.',
     );
   });
@@ -111,7 +111,7 @@ describe('#analyzeOperation()', () => {
           },
         },
       },
-    } as OASDocument;
+    } as OpenAPIDocument;
 
     const analysis = await analyzeOperation(definition, { method: 'get', path: '/pets/{petId}' });
 
@@ -156,7 +156,7 @@ describe('#analyzeOperation()', () => {
           },
         },
       },
-    } as OASDocument;
+    } as OpenAPIDocument;
 
     const analysis = await analyzeOperation(definition, {
       method: 'get',
@@ -171,7 +171,7 @@ describe('#analyzeOperation()', () => {
   });
 
   it('should analyze an operation defined within OpenAPI 3.2 `additionalOperations`', async () => {
-    const analysis = await analyzeOperation(additionalOperationsSpec as OASDocument, {
+    const analysis = await analyzeOperation(additionalOperationsSpec as OpenAPIDocument, {
       method: 'COPY',
       path: '/files/{id}',
       query: ['references', 'securityTypes', 'operationTotal'],
@@ -200,7 +200,7 @@ describe('#analyzeOperation()', () => {
 
     // Only `LOCK` uses the `LockToken` security scheme so it should not be reported for `COPY`
     // but should be for `LOCK`.
-    const lockAnalysis = await analyzeOperation(additionalOperationsSpec as OASDocument, {
+    const lockAnalysis = await analyzeOperation(additionalOperationsSpec as OpenAPIDocument, {
       method: 'lock',
       path: '/files/{id}',
       query: ['securityTypes'],
@@ -232,7 +232,7 @@ describe('#analyzeOperation()', () => {
           },
         },
       },
-    } as OASDocument;
+    } as OpenAPIDocument;
 
     const analysis = await analyzeOperation(definition, {
       method: 'COPY',
@@ -249,7 +249,7 @@ describe('#analyzeOperation()', () => {
 
 describe('#analyzer() query selection', () => {
   it('should support querying for webhooks independently of xmlSchemas', async () => {
-    const webhooksOnly = await analyzer(webhooksSpec as unknown as OASDocument, ['webhooks']);
+    const webhooksOnly = await analyzer(webhooksSpec as unknown as OpenAPIDocument, ['webhooks']);
 
     expect(webhooksOnly).toStrictEqual({
       webhooks: {
@@ -258,7 +258,7 @@ describe('#analyzer() query selection', () => {
       },
     });
 
-    const xmlOnly = await analyzer(webhooksSpec as unknown as OASDocument, ['xmlSchemas']);
+    const xmlOnly = await analyzer(webhooksSpec as unknown as OpenAPIDocument, ['xmlSchemas']);
 
     expect(xmlOnly).toStrictEqual({
       xmlSchemas: {
@@ -291,7 +291,7 @@ describe('#analyzeWebhookOperation()', () => {
           },
         },
       },
-    } as OASDocument;
+    } as OpenAPIDocument;
 
     const analysis = await analyzeWebhookOperation(definition, {
       method: 'NOTIFY',
@@ -306,7 +306,7 @@ describe('#analyzeWebhookOperation()', () => {
   });
 
   it('should query for everything by default', async () => {
-    const analysis = await analyzeWebhookOperation(webhooksSpec as unknown as OASDocument, {
+    const analysis = await analyzeWebhookOperation(webhooksSpec as unknown as OpenAPIDocument, {
       webhookName: 'newPet',
       method: 'post',
     });
@@ -315,7 +315,7 @@ describe('#analyzeWebhookOperation()', () => {
   });
 
   it('should support supplying a specific query', async () => {
-    const analysis = await analyzeWebhookOperation(webhooksSpec as unknown as OASDocument, {
+    const analysis = await analyzeWebhookOperation(webhooksSpec as unknown as OpenAPIDocument, {
       webhookName: 'newPet',
       method: 'post',
       query: ['references'],
@@ -327,7 +327,7 @@ describe('#analyzeWebhookOperation()', () => {
   });
 
   it('should scope `references` down to just what the webhook operation uses', async () => {
-    const analysis = await analyzeWebhookOperation(webhooksSpec as unknown as OASDocument, {
+    const analysis = await analyzeWebhookOperation(webhooksSpec as unknown as OpenAPIDocument, {
       webhookName: 'newPet',
       method: 'post',
     });
@@ -345,12 +345,12 @@ describe('#analyzeWebhookOperation()', () => {
 
   it('should throw for a webhook that does not exist', async () => {
     await expect(
-      analyzeWebhookOperation(webhooksSpec as unknown as OASDocument, { webhookName: 'nope', method: 'post' }),
+      analyzeWebhookOperation(webhooksSpec as unknown as OpenAPIDocument, { webhookName: 'nope', method: 'post' }),
     ).rejects.toThrow('Webhook `nope` not found.');
   });
 
   it('should support OpenAPI 3.2 definitions', async () => {
-    const analysis = await analyzeWebhookOperation(webhooks32Spec as unknown as OASDocument, {
+    const analysis = await analyzeWebhookOperation(webhooks32Spec as unknown as OpenAPIDocument, {
       webhookName: 'newPet',
       method: 'post',
       query: ['references', 'webhooks'],
@@ -369,7 +369,7 @@ describe('#analyzeWebhookOperation()', () => {
   });
 
   it('should analyze a webhook operation defined within OpenAPI 3.2 `additionalOperations`', async () => {
-    const analysis = await analyzeWebhookOperation(additionalOperationsSpec as OASDocument, {
+    const analysis = await analyzeWebhookOperation(additionalOperationsSpec as OpenAPIDocument, {
       webhookName: 'fileCopied',
       method: 'NOTIFY',
       query: ['references', 'webhooks'],
@@ -392,7 +392,7 @@ describe('#analyzeWebhookOperation()', () => {
 
   it('should throw when the definition does not contain webhooks', async () => {
     await expect(
-      analyzeWebhookOperation(petstore as OASDocument, { webhookName: 'newPet', method: 'post' }),
+      analyzeWebhookOperation(petstore as OpenAPIDocument, { webhookName: 'newPet', method: 'post' }),
     ).rejects.toThrow('The supplied definition does not contain webhooks.');
   });
 });
