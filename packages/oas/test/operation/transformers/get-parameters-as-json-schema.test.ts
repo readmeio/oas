@@ -13,6 +13,7 @@ import petstoreSpec from '@readme/oas-examples/3.0/json/petstore.json' with { ty
 import petstore_31Spec from '@readme/oas-examples/3.1/json/petstore.json' with { type: 'json' };
 import schemaTypesSpec from '@readme/oas-examples/3.1/json/schema-types.json' with { type: 'json' };
 import openapi32FeaturesSpec from '@readme/oas-examples/3.2/json/openapi32-features.json' with { type: 'json' };
+import Ajv2020 from 'ajv/dist/2020.js';
 import { toBeValidJSONSchemas } from 'jest-expect-jsonschema';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
@@ -56,6 +57,30 @@ function initQuerystringApi(openapi: string, pathItem: Record<string, unknown>, 
     paths: { '/search': pathItem },
     ...rest,
   });
+}
+
+/**
+ * ajv does not know the `#`-suffixed 2020-12 dialect URI these schemas carry, and the compiled
+ * draft is already fixed by the validator class.
+ */
+function withoutSchemaDialect(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutSchemaDialect);
+  if (!value || typeof value !== 'object') return value;
+
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(([key]) => key !== '$schema')
+      .map(([key, entry]) => [key, withoutSchemaDialect(entry)]),
+  );
+}
+
+/**
+ * ajv validator for the merged `metadata` schema of `GET /search`.
+ */
+function metadataValidator(oas: Oas) {
+  const schemas = oas.operation('/search', 'get').getParametersAsJSONSchema({ mergeIntoBodyAndMetadata: true });
+  const ajv = new Ajv2020({ strict: false });
+  return ajv.compile(withoutSchemaDialect(schemas?.[0].schema) as object);
 }
 
 // oxlint-disable-next-line vitest/require-hook
@@ -3217,22 +3242,16 @@ describe('.getParametersAsJSONSchema()', () => {
         required: ['term'],
         properties: { term: { type: 'string' }, limit: { type: 'integer' } },
         additionalProperties: false,
-        unevaluatedProperties: false,
-        propertyNames: { enum: ['term', 'limit'] },
-        maxProperties: 2,
       };
 
-      const keyRestrictingKeywords = /"(additionalProperties|unevaluatedProperties|propertyNames|maxProperties)"/;
-
-      function searchApi(schema: Record<string, unknown>) {
+      function searchApi(schema: Record<string, unknown>, others: ParameterObject[] = []) {
         return initQuerystringApi(
           '3.2.0',
           {
-            parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
             get: {
               parameters: [
                 { name: 'search', in: 'querystring', content: { 'application/x-www-form-urlencoded': { schema } } },
-                { name: 'X-Trace', in: 'header', schema: { type: 'string' } },
+                ...others,
               ],
             },
           },
@@ -3240,44 +3259,90 @@ describe('.getParametersAsJSONSchema()', () => {
         );
       }
 
+      const pathAndHeader: ParameterObject[] = [
+        { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+        { name: 'X-Rate.Limit', in: 'header', schema: { type: 'string' } },
+      ];
+
       it.each([
         ['an inline schema', closedSearch],
         ['a `$ref` to a component', { $ref: '#/components/schemas/Search' }],
-      ])('should not let %s forbid path and header keys', async (_label, schema) => {
-        const oas = searchApi(schema);
+      ])('should accept path and header keys next to %s and still reject unknown keys', (_label, schema) => {
+        const validate = metadataValidator(searchApi(schema, pathAndHeader));
 
-        // The standalone query group still describes the query object exactly as written.
-        const separate = oas.operation('/search', 'get').getParametersAsJSONSchema();
-
-        expect(JSON.stringify(separate?.find(group => group.type === 'query')?.schema)).toMatch(
-          /additionalProperties|\$ref/,
-        );
-
-        const schemas = oas.operation('/search', 'get').getParametersAsJSONSchema({ mergeIntoBodyAndMetadata: true });
-        const entries = schemas?.[0].schema.allOf as SchemaObject[];
-
-        expect(entries[0].required).toStrictEqual(['id']);
-        expect(entries[1]).not.toHaveProperty('$ref');
-        expect(entries[1].required).toStrictEqual(['term']);
-        expect(Object.keys(entries[1].properties ?? {})).toStrictEqual(['term', 'limit']);
-        expect(JSON.stringify(entries[1])).not.toMatch(keyRestrictingKeywords);
-        await expect(schemas?.map(group => group.schema)).toBeValidJSONSchemas();
+        expect(validate({ id: '1', 'X-Rate.Limit': 'a', term: 'x', limit: 2 })).toBe(true);
+        expect(validate({ term: 'x' })).toBe(false);
+        expect(validate({ id: '1', term: 'x', bogus: true })).toBe(false);
+        // `.` in the header name is matched literally.
+        expect(validate({ id: '1', term: 'x', 'X-RateZLimit': 'a' })).toBe(false);
       });
 
-      it('should open closed `oneOf` branches of the query object', async () => {
+      it('should keep closed `oneOf` branches distinct', () => {
+        const oas = searchApi(
+          {
+            oneOf: [
+              {
+                type: 'object',
+                required: ['term'],
+                properties: { term: { type: 'string' } },
+                additionalProperties: false,
+              },
+              { $ref: '#/components/schemas/Search' },
+            ],
+          },
+          pathAndHeader,
+        );
+        const validate = metadataValidator(oas);
+
+        // Only the second branch allows `limit`, so exactly one branch matches.
+        expect(validate({ id: '1', term: 'x', limit: 2 })).toBe(true);
+        expect(validate({ id: '1', term: 'x', limit: 2, bogus: true })).toBe(false);
+      });
+
+      it('should let other metadata keys through `propertyNames`, `unevaluatedProperties`, and `maxProperties`', () => {
+        const oas = searchApi(
+          {
+            type: 'object',
+            properties: { term: { type: 'string' }, limit: { type: 'integer' } },
+            unevaluatedProperties: false,
+            propertyNames: { enum: ['term', 'limit'] },
+            maxProperties: 2,
+          },
+          pathAndHeader,
+        );
+        const validate = metadataValidator(oas);
+
+        expect(validate({ id: '1', 'X-Rate.Limit': 'a', term: 'x', limit: 2 })).toBe(true);
+        expect(validate({ id: '1', term: 'x', bogus: true })).toBe(false);
+      });
+
+      it('should leave the query schema as written when it is the only metadata group', async () => {
         const oas = searchApi({
           oneOf: [
-            { type: 'object', properties: { term: { type: 'string' } }, additionalProperties: false },
-            { $ref: '#/components/schemas/Search' },
+            {
+              type: 'object',
+              required: ['term'],
+              properties: { term: { type: 'string' } },
+              additionalProperties: false,
+            },
+            {
+              type: 'object',
+              required: ['term'],
+              properties: { term: { type: 'string' }, limit: { type: 'integer' } },
+              additionalProperties: false,
+            },
           ],
         });
+        const separate = oas.operation('/search', 'get').getParametersAsJSONSchema();
+        const merged = oas.operation('/search', 'get').getParametersAsJSONSchema({ mergeIntoBodyAndMetadata: true });
 
-        const schemas = oas.operation('/search', 'get').getParametersAsJSONSchema({ mergeIntoBodyAndMetadata: true });
-        const entries = schemas?.[0].schema.allOf as SchemaObject[];
+        expect((merged?.[0].schema.allOf as SchemaObject[])[0]).toStrictEqual(separate?.[0].schema);
 
-        expect(entries[1].oneOf).toHaveLength(2);
-        expect(JSON.stringify(entries[1])).not.toMatch(keyRestrictingKeywords);
-        await expect(schemas?.map(group => group.schema)).toBeValidJSONSchemas();
+        const validate = metadataValidator(oas);
+
+        expect(validate({ term: 'x', limit: 2 })).toBe(true);
+        expect(validate({ term: 'x', id: '1' })).toBe(false);
+        await expect(merged?.map(group => group.schema)).toBeValidJSONSchemas();
       });
     });
 

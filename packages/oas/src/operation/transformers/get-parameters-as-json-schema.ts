@@ -52,32 +52,40 @@ function withDescription(schema: SchemaObject, param: ParameterObject): SchemaOb
 }
 
 /**
- * Keywords that limit which keys an object may have. In a merged `metadata` schema every group
- * sits in one `allOf`, so these would also apply to path, header, and cookie keys.
+ * Escape `value` for an ECMA-262 pattern. `-` is left alone: outside a character class it is
+ * literal, and escaping it is a syntax error under the `u` flag JSON Schema validators use.
  */
-const KEY_RESTRICTING_KEYWORDS = [
-  'additionalProperties',
-  'maxProperties',
-  'minProperties',
-  'propertyNames',
-  'unevaluatedProperties',
-] as const;
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+}
 
 /**
- * Copy of a `querystring` schema that can share an object with other metadata groups: a top-level
- * `$ref` is resolved and the key-restricting keywords are dropped, here and in each `allOf`,
- * `anyOf`, and `oneOf` branch. Property schemas are left alone.
+ * Copy of a `querystring` schema that can share one object with the other metadata groups.
+ *
+ * In a merged `metadata` schema every group sits in one `allOf`, so a closed query object
+ * (`additionalProperties`, `unevaluatedProperties`, `propertyNames`, `maxProperties`) would also
+ * reject path, header, and cookie keys. Those keywords are kept, so each `oneOf` branch still
+ * describes the query keys it allows, and the other metadata keys are let through alongside them:
+ *
+ * - a `patternProperties` entry that matches exactly `otherKeys` keeps them out of
+ *   `additionalProperties` and counts them as evaluated for `unevaluatedProperties`,
+ * - `propertyNames` also accepts them, and
+ * - `maxProperties` is raised by their count.
+ *
+ * This applies to the schema and to each `allOf`, `anyOf`, and `oneOf` branch, resolving `$ref`s
+ * on the way so a closed component is reached too. Property schemas are left alone.
  */
-function openQuerystringSchema(
+function allowMetadataKeys(
   schema: SchemaObject,
+  otherKeys: string[],
   api: OpenAPIDocument,
   seenRefs: Set<string> = new Set<string>(),
 ): SchemaObject {
-  if (!schema || typeof schema !== 'object' || Array.isArray(schema)) {
+  if (!otherKeys.length || !schema || typeof schema !== 'object' || Array.isArray(schema)) {
     return schema;
   }
 
-  let opened: SchemaObject = schema;
+  let widened: SchemaObject & Record<string, unknown>;
   if (isRef(schema)) {
     const { $ref, ...siblings } = schema as SchemaObject & { $ref: string };
     const resolved = dereferenceRef(schema, api, seenRefs);
@@ -86,25 +94,36 @@ function openQuerystringSchema(
       return schema;
     }
 
-    opened = { ...cloneObject(resolved as SchemaObject), ...siblings };
+    widened = { ...cloneObject(resolved as SchemaObject), ...siblings };
   } else {
-    opened = { ...schema };
+    widened = { ...schema };
   }
 
-  for (const keyword of KEY_RESTRICTING_KEYWORDS) {
-    delete (opened as Record<string, unknown>)[keyword];
+  const restrictsAdditional = widened.additionalProperties !== undefined && widened.additionalProperties !== true;
+  const restrictsUnevaluated = widened.unevaluatedProperties !== undefined && widened.unevaluatedProperties !== true;
+  if (restrictsAdditional || restrictsUnevaluated) {
+    const pattern = `^(?:${otherKeys.map(escapeRegExp).join('|')})$`;
+    widened.patternProperties = { ...widened.patternProperties, [pattern]: true };
+  }
+
+  if (widened.propertyNames !== undefined && widened.propertyNames !== true) {
+    widened.propertyNames = { anyOf: [widened.propertyNames, { enum: otherKeys }] };
+  }
+
+  if (typeof widened.maxProperties === 'number') {
+    widened.maxProperties += otherKeys.length;
   }
 
   for (const combinator of ['allOf', 'anyOf', 'oneOf'] as const) {
-    const branches = opened[combinator];
+    const branches = widened[combinator];
     if (Array.isArray(branches)) {
-      opened[combinator] = branches.map(branch =>
-        openQuerystringSchema(branch as SchemaObject, api, new Set(seenRefs)),
+      widened[combinator] = branches.map(branch =>
+        allowMetadataKeys(branch as SchemaObject, otherKeys, api, new Set(seenRefs)),
       );
     }
   }
 
-  return opened;
+  return widened;
 }
 
 /**
@@ -324,15 +343,15 @@ export function getParametersAsJSONSchema(
    * An OpenAPI 3.2 form-urlencoded `querystring` parameter is the query object itself: its content
    * schema becomes the `query` group as-is and its `name` is never a property.
    *
-   * When the groups are merged into `metadata`, the schema is opened first (see
-   * `openQuerystringSchema`) so a closed query object does not forbid path, header, or cookie keys.
+   * When the groups are merged into `metadata`, `otherKeys` (the path, header, and cookie parameter
+   * names) are allowed through any key restriction the query object has; see `allowMetadataKeys`.
    */
-  function transformQuerystring(param: ParameterObject): SchemaWrapper | null {
+  function transformQuerystring(param: ParameterObject, otherKeys: string[]): SchemaWrapper | null {
     const schema = parameterSchema(
       param,
       'query',
       '',
-      opts?.mergeIntoBodyAndMetadata ? source => openQuerystringSchema(source, api) : undefined,
+      opts?.mergeIntoBodyAndMetadata ? source => allowMetadataKeys(source, otherKeys, api) : undefined,
     );
 
     // As with request bodies, an empty schema isn't worth returning.
@@ -355,7 +374,13 @@ export function getParametersAsJSONSchema(
     const transformed = Object.keys(types)
       .map(type => {
         if (type === 'query' && querystring) {
-          return transformQuerystring(querystring);
+          const otherKeys = operationParams
+            .filter(
+              param => param.in !== 'query' && param.in in types && !isReservedHeaderParameter(param, hasSecurity),
+            )
+            .map(param => param.name);
+
+          return transformQuerystring(querystring, otherKeys);
         }
 
         const required: string[] = [];
