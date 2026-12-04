@@ -234,6 +234,16 @@ describe('parameter handling', () => {
       );
     });
 
+    it.each([0, false])('should use a default of `%s` if no value provided but is required', async value => {
+      await assertPath(
+        {
+          parameters: [{ name: 'id', in: 'path', required: true, schema: { default: value } }],
+        },
+        {},
+        `https://example.com/path-param/${value}`,
+      );
+    });
+
     it('should use the parameter name when a required schema has no default', async () => {
       await assertPath(
         {
@@ -337,6 +347,16 @@ describe('parameter handling', () => {
         },
         {},
         [{ name: 'a', value: 'value' }],
+      );
+    });
+
+    it.each([0, false])('should set a default of `%s` if no value provided but is required', async value => {
+      await assertQueryParams(
+        {
+          parameters: [{ name: 'a', in: 'query', required: true, schema: { default: value } }],
+        },
+        {},
+        [{ name: 'a', value: String(value) }],
       );
     });
 
