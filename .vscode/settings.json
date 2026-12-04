@@ -19,5 +19,15 @@
   },
   "[typescript]": {
     "editor.defaultFormatter": "oxc.oxc-vscode"
-  }
+  },
+
+  // Built-in JS/TS language service. `node_modules/typescript` is the TypeScript 6 shim and has
+  // no `tsserver.js`; the server lives in `@typescript/old`. The TypeScript 7 compiler is
+  // `@typescript/native`. The TypeScript 7 extension skips this path because `tsserver.js`
+  // is here, and runs its own bundled native server.
+  "js/ts.tsdk.path": "./node_modules/@typescript/old/lib",
+
+  // Turns on the TypeScript 7 language server when the TypeScript 7 extension is installed.
+  // Without that extension this setting does nothing.
+  "js/ts.experimental.useTsgo": true
 }
