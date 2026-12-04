@@ -17,8 +17,8 @@ import type {
 import { parse as parseDataUrl } from '@readme/data-urls';
 import { HEADERS, PROXY_ENABLED } from 'oas/extensions';
 import { Operation } from 'oas/operation';
-import { isOpenAPI32, isRef } from 'oas/types';
-import { dereferenceRef, jsonSchemaTypes, matchesMimeType } from 'oas/utils';
+import { isRef } from 'oas/types';
+import { dereferenceRef, findFormQuerystringParameter, jsonSchemaTypes, matchesMimeType } from 'oas/utils';
 import removeUndefinedObjects from 'remove-undefined-objects';
 
 import configureSecurity from './lib/configure-security.js';
@@ -268,56 +268,28 @@ function appendHarValue(
 }
 
 /**
- * Percent-encode a form-urlencoded querystring value the same way an `in: query` parameter is
- * encoded. A value that is already encoded is left as-is.
- */
-function encodeFormQueryValue(value: unknown): unknown {
-  if (Array.isArray(value)) {
-    return value.map(item => encodeFormQueryValue(item));
-  }
-
-  if (value !== null && typeof value === 'object') {
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, encodeFormQueryValue(item)]));
-  }
-
-  return formatStyle(value, { name: 'query', in: 'query' });
-}
-
-/**
- * Write an OpenAPI 3.2 `querystring` parameter onto HAR `queryString`.
+ * Write an OpenAPI 3.2 form-urlencoded `querystring` parameter onto HAR `queryString`.
  *
- * The parameter name is not serialized. `application/x-www-form-urlencoded` content is read from
- * `formData.query` and each property becomes its own query parameter. Any other media type is
- * left off the HAR. OpenAPI 3.0 and 3.1 do not define this location.
+ * `formData.query` holds the query object, and each of its properties becomes a query parameter
+ * named after that property. The `querystring` parameter's own `name` is never serialized.
+ * Properties use the form-urlencoded defaults: primitives and arrays are serialized like a
+ * `style: form` query parameter (arrays repeat their key) and objects are JSON-encoded.
  *
- * @see {@link https://spec.openapis.org/oas/v3.2.0.html#parameter-locations}
+ * @see {@link https://spec.openapis.org/oas/v3.2.0.html#encoding-the-x-www-form-urlencoded-media-type}
  */
-function appendQuerystring(
-  har: Request,
-  parameters: ParameterObject[] | undefined,
-  formData: DataForHAR,
-  api: OASDocument,
-) {
-  if (!isOpenAPI32(api) || !parameters?.length) {
-    return;
-  }
-
-  const querystrings = parameters.filter(param => param.in === 'querystring');
-  if (querystrings.length !== 1) {
-    return;
-  }
-
-  const contentType = getParameterContentType(querystrings[0]);
-  if (!contentType || !matchesMimeType.formUrlEncoded(contentType)) {
-    return;
-  }
-
-  const query = formData.query;
+function appendFormQuerystring(har: Request, query: unknown) {
   if (!query || typeof query !== 'object' || Array.isArray(query)) {
     return;
   }
 
-  appendHarValue(har.queryString, querystrings[0].name, encodeFormQueryValue(query));
+  Object.entries(query).forEach(([name, value]) => {
+    const isObject = value !== null && typeof value === 'object' && !Array.isArray(value);
+    const property: ParameterObject = isObject
+      ? { name, in: 'query', content: { 'application/json': {} } }
+      : { name, in: 'query', style: 'form' };
+
+    appendHarValue(har.queryString, name, formatStyle(value, property));
+  });
 }
 
 function encodeBodyForHAR(body: any) {
@@ -437,15 +409,16 @@ export default function oasToHar(
     return formatter(formData, parameter, 'path', false, oas.api);
   });
 
-  const queryStrings = parameters?.filter(param => param.in === 'query');
-  if (queryStrings?.length) {
-    queryStrings.forEach(queryString => {
-      const value = formatter(formData, queryString, 'query', true, oas.api);
-      appendHarValue(har.queryString, queryString.name, value);
-    });
+  const querystring = findFormQuerystringParameter(oas.api, parameters);
+  if (querystring) {
+    appendFormQuerystring(har, formData.query);
+  } else {
+    parameters
+      ?.filter(param => param.in === 'query')
+      .forEach(param => {
+        appendHarValue(har.queryString, param.name, formatter(formData, param, 'query', true, oas.api));
+      });
   }
-
-  appendQuerystring(har, parameters, formData, oas.api);
 
   // Do we have any `cookie` parameters on the operation?
   const cookies = parameters?.filter(param => param.in === 'cookie');

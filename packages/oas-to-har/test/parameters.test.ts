@@ -145,6 +145,21 @@ describe('parameter handling', () => {
       ]);
     });
 
+    it('keeps the key of array and object properties in a form-urlencoded querystring', async () => {
+      const spec = specFor('3.2.0', searchParameter);
+      const har = oasToHar(spec, spec.operation('/anything/documents/search', 'get'), {
+        query: { term: 'readme', tags: ['a', 'b'], filter: { limit: 1, sort: 'asc' } },
+      });
+
+      await expect(har).toBeAValidHAR();
+      expect(har.log.entries[0].request.queryString).toStrictEqual([
+        { name: 'term', value: 'readme' },
+        { name: 'tags', value: 'a' },
+        { name: 'tags', value: 'b' },
+        { name: 'filter', value: encodeURIComponent('{"limit":1,"sort":"asc"}') },
+      ]);
+    });
+
     it('does not serialize a querystring whose media type is not form-urlencoded', async () => {
       const spec = specFor('3.2.0', {
         ...searchParameter,

@@ -3223,116 +3223,33 @@ describe('.getParametersAsJSONSchema()', () => {
       }
     });
 
-    describe('invalid combinations', () => {
-      const jsonQuerystring = {
-        name: 'q',
-        in: 'querystring' as const,
-        content: {
-          'application/json': { schema: { type: 'object', properties: { term: { type: 'string' } } } },
-        },
-      };
-
-      it('throws when an operation has more than one `querystring` parameter', () => {
-        const oas = initQuerystringApi('3.2.0', {
-          get: { parameters: [jsonQuerystring, { ...formQuerystring, name: 'filter' }] },
-        });
-
-        expect(() => oas.operation('/search', 'get').getParametersAsJSONSchema()).toThrow(
-          '`/paths/search/get` has 2 `querystring` parameters. Only one is allowed.',
-        );
-      });
-
-      it('throws when a `querystring` parameter is combined with `query`', () => {
-        const oas = initQuerystringApi('3.2.0', {
-          get: {
-            parameters: [jsonQuerystring, { name: 'limit', in: 'query', schema: { type: 'integer' } }],
-          },
-        });
-
-        expect(() => oas.operation('/search', 'get').getParametersAsJSONSchema()).toThrow(
-          '`/paths/search/get` has `query` and `querystring` parameters. Only one or the other is allowed.',
-        );
-      });
-
-      it('throws when a path item `query` parameter is inherited', () => {
-        const oas = initQuerystringApi('3.2.0', {
-          parameters: [{ name: 'limit', in: 'query', schema: { type: 'integer' } }],
-          get: { parameters: [jsonQuerystring] },
-          additionalOperations: {
-            COPY: { parameters: [jsonQuerystring] },
-          },
-        });
-
-        expect(() => oas.operation('/search', 'get').getParametersAsJSONSchema()).toThrow(
-          '`/paths/search/get` has `query` and `querystring` parameters. Only one or the other is allowed.',
-        );
-        expect(() => oas.operation('/search', 'COPY').getParametersAsJSONSchema()).toThrow(
-          '`/paths/search/additionalOperations/COPY` has `query` and `querystring` parameters. Only one or the other is allowed.',
-        );
-      });
-
-      it('throws for webhook operations, including inherited parameters and `additionalOperations`', () => {
-        const oas = Oas.init({
-          openapi: '3.2.0',
-          info: { title: 'querystring', version: '1.0.0' },
-          webhooks: {
-            search: {
-              parameters: [{ name: 'limit', in: 'query', schema: { type: 'integer' } }],
-              post: { parameters: [jsonQuerystring] },
-              additionalOperations: {
-                COPY: { parameters: [jsonQuerystring] },
-              },
+    it('ignores a `querystring` whose media type is not form-urlencoded', () => {
+      const oas = initQuerystringApi('3.2.0', {
+        get: {
+          parameters: [
+            {
+              ...formQuerystring,
+              content: { 'application/json': formQuerystring.content['application/x-www-form-urlencoded'] },
             },
-          },
-        });
-
-        expect(() => oas.operation('search', 'post', { isWebhook: true }).getParametersAsJSONSchema()).toThrow(
-          '`/webhooks/search/post` has `query` and `querystring` parameters. Only one or the other is allowed.',
-        );
-        expect(() => oas.operation('search', 'COPY', { isWebhook: true }).getParametersAsJSONSchema()).toThrow(
-          '`/webhooks/search/additionalOperations/COPY` has `query` and `querystring` parameters. Only one or the other is allowed.',
-        );
+          ],
+        },
       });
 
-      it('counts `querystring` parameters inherited from the path item', () => {
-        const oas = initQuerystringApi('3.2.0', {
-          parameters: [{ ...jsonQuerystring, name: 'filter' }],
-          get: { parameters: [formQuerystring] },
-        });
+      expect(oas.operation('/search', 'get').getParametersAsJSONSchema()).toStrictEqual([]);
+    });
 
-        expect(() => oas.operation('/search', 'get').getParametersAsJSONSchema()).toThrow(
-          '`/paths/search/get` has 2 `querystring` parameters. Only one is allowed.',
-        );
+    it('returns no query group for a `querystring` without a content schema', () => {
+      const oas = initQuerystringApi('3.2.0', {
+        get: {
+          parameters: [
+            { ...formQuerystring, content: { 'application/x-www-form-urlencoded': {} } },
+            { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+          ],
+        },
       });
 
-      it('throws when a `querystring` parameter uses `schema` instead of `content`', () => {
-        const oas = initQuerystringApi('3.2.0', {
-          get: {
-            parameters: [{ name: 'q', in: 'querystring', schema: { type: 'object' } }],
-          },
-        });
-
-        expect(() => oas.operation('/search', 'get').getParametersAsJSONSchema()).toThrow(
-          '`/paths/search/get` `querystring` parameter must use `content` instead of `schema`.',
-        );
-      });
-
-      it('throws when a `querystring` parameter sets both `schema` and `content`', () => {
-        const oas = initQuerystringApi('3.2.0', {
-          get: {
-            parameters: [
-              {
-                ...jsonQuerystring,
-                schema: { type: 'object' },
-              },
-            ],
-          },
-        });
-
-        expect(() => oas.operation('/search', 'get').getParametersAsJSONSchema()).toThrow(
-          '`/paths/search/get` `querystring` parameter sets both `schema` and `content`. Only `content` is allowed.',
-        );
-      });
+      const schemas = oas.operation('/search', 'get').getParametersAsJSONSchema();
+      expect(schemas?.map(schema => schema.type)).toStrictEqual(['path']);
     });
   });
 });
