@@ -17,9 +17,9 @@ export interface JSONPathResult {
  */
 export function query(queries: string[], definition: any): JSONPathResult[] {
   const results = queries
-    .map(q => JSONPath({ path: q, json: definition, resultType: 'all' }))
+    .map(q => JSONPath({ path: q, json: definition, resultType: 'all' }) as JSONPathResult[])
     .filter(res => (res.length ? res : false))
-    .reduce((prev, next) => prev.concat(next), []);
+    .reduce((prev, next) => prev.concat(next), [] as JSONPathResult[]);
 
   // Always alphabetize our results by the JSON pointer.
   results.sort((a: JSONPathResult, b: JSONPathResult) => {
