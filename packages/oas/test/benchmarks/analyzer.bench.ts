@@ -1,4 +1,4 @@
-import type { OASDocument } from '../../src/types.js';
+import type { OpenAPIDocument } from '../../src/types.js';
 
 import { describe, test } from 'vitest';
 
@@ -13,7 +13,7 @@ const httpMethods = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch',
  * paths and methods back in.
  *
  */
-function sampleOperations(definition: OASDocument, count: number): [string, string][] {
+function sampleOperations(definition: OpenAPIDocument, count: number): [string, string][] {
   const operations: [string, string][] = [];
 
   Object.keys(definition.paths || {}).forEach(path => {
@@ -31,7 +31,7 @@ function sampleOperations(definition: OASDocument, count: number): [string, stri
   return operations.slice(0, count);
 }
 
-const docusignDefinition = docusign as unknown as OASDocument;
+const docusignDefinition = docusign as unknown as OpenAPIDocument;
 const operations = sampleOperations(docusignDefinition, 50);
 
 describe('per-operation analysis (docusign, 50 operations)', () => {

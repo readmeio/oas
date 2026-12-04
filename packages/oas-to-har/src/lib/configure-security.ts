@@ -1,5 +1,5 @@
 import type { AuthForHAR } from './types.js';
-import type { OASDocument, SecuritySchemeObject } from 'oas/types';
+import type { OpenAPIDocument, SecuritySchemeObject } from 'oas/types';
 
 import { isRef } from 'oas/types';
 import { dereferenceRef } from 'oas/utils';
@@ -13,7 +13,7 @@ function harValue(
 }
 
 export default function configureSecurity(
-  apiDefinition: OASDocument,
+  apiDefinition: OpenAPIDocument,
   values: AuthForHAR,
   scheme: string,
 ): ReturnType<typeof harValue> | false | undefined {

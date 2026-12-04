@@ -1,5 +1,5 @@
 import type { Operation } from 'oas/operation';
-import type { OASDocument } from 'oas/types';
+import type { OpenAPIDocument } from 'oas/types';
 
 import petstore from '@readme/oas-examples/3.0/json/petstore.json' with { type: 'json' };
 import serverVariables from '@readme/oas-examples/3.0/json/server-variables.json' with { type: 'json' };
@@ -238,7 +238,7 @@ describe('oas-to-har', () => {
       let operation: Operation;
 
       beforeEach(() => {
-        variablesOas = new Oas(serverVariables as OASDocument);
+        variablesOas = new Oas(serverVariables as OpenAPIDocument);
         operation = variablesOas.operation('/global', 'post');
       });
 
@@ -300,7 +300,7 @@ describe('oas-to-har', () => {
       });
 
       it('should use path item servers for the request URL', () => {
-        const spec = Oas.init(serverVariables as OASDocument);
+        const spec = Oas.init(serverVariables as OpenAPIDocument);
         const pathServerOperation = spec.operation('/path', 'put');
         const har = oasToHar(spec, pathServerOperation);
 
@@ -308,7 +308,7 @@ describe('oas-to-har', () => {
       });
 
       it('should use operation servers before path item and root servers for the request URL', () => {
-        const spec = Oas.init(serverVariables as OASDocument);
+        const spec = Oas.init(serverVariables as OpenAPIDocument);
         const operationServerOperation = spec.operation('/combo', 'put');
         const har = oasToHar(spec, operationServerOperation);
 
@@ -316,7 +316,7 @@ describe('oas-to-har', () => {
       });
 
       it('should use path item servers when supplied a plain object operation schema', () => {
-        const spec = Oas.init(serverVariables as OASDocument);
+        const spec = Oas.init(serverVariables as OpenAPIDocument);
         const operationSchema = { method: 'put', path: '/path' } as Operation;
         const har = oasToHar(spec, operationSchema);
 
@@ -324,7 +324,7 @@ describe('oas-to-har', () => {
       });
 
       it('should use the selected operation server for the request URL', () => {
-        const spec = Oas.init(serverVariables as OASDocument);
+        const spec = Oas.init(serverVariables as OpenAPIDocument);
         const operationServerOperation = spec.operation('/operation', 'post');
         const har = oasToHar(spec, operationServerOperation, {
           server: {
@@ -336,7 +336,7 @@ describe('oas-to-har', () => {
       });
 
       it('should use supplied operation server variables for the request URL', () => {
-        const spec = Oas.init(serverVariables as OASDocument);
+        const spec = Oas.init(serverVariables as OpenAPIDocument);
         const operationServerOperation = spec.operation('/operation', 'post');
         const har = oasToHar(spec, operationServerOperation, {
           server: {

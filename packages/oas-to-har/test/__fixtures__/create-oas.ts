@@ -1,4 +1,4 @@
-import type { OASDocument, OperationObject } from 'oas/types';
+import type { OpenAPIDocument, OperationObject } from 'oas/types';
 
 import Oas from 'oas';
 
@@ -10,6 +10,6 @@ export function createOas(method: string) {
           [method]: operation,
         },
       },
-    } as unknown as OASDocument);
+    } as unknown as OpenAPIDocument);
   };
 }

@@ -10,13 +10,13 @@
  *
  */
 import type { Client, ClientPlugin } from '@readme/httpsnippet/targets';
-import type { OASDocument } from 'oas/types';
+import type { OpenAPIDocument } from 'oas/types';
 
 import { CodeBuilder } from '@readme/httpsnippet/helpers/code-builder';
 
 interface APIOptions {
   api?: {
-    definition: OASDocument;
+    definition: OpenAPIDocument;
 
     /**
      * The string to identify this SDK as. This is used in the `import sdk from '<identifier>'`

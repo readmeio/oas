@@ -1,4 +1,4 @@
-import type { OAS31Document, OASDocument, SchemaObject } from '../../src/types.js';
+import type { OAS31Document, OpenAPIDocument, SchemaObject } from '../../src/types.js';
 
 import { describe, expect, it } from 'vitest';
 
@@ -19,7 +19,7 @@ describe('OpenAPIReducer discriminator dependencies', () => {
     { name: 'schema-name mapping', mapping: { cat: 'Cat' }, expectedChildren: ['Cat'] },
   ])('retains discriminator children discovered through $name', ({ mapping, expectedChildren }) => {
     // GET /pets references Pet. Cat, Dog, and Lizard each inherit from Pet through allOf.
-    const definition = structuredClone(petDiscriminator) as OASDocument;
+    const definition = structuredClone(petDiscriminator) as OpenAPIDocument;
     const parent = definition.components!.schemas!.Pet as SchemaObject;
     if (mapping) {
       parent.discriminator!.mapping = mapping;
@@ -74,7 +74,7 @@ describe('OpenAPIReducer discriminator dependencies', () => {
   });
 
   it('retains dependencies of discriminator children, including circular references', () => {
-    const definition = structuredClone(petDiscriminator) as OASDocument;
+    const definition = structuredClone(petDiscriminator) as OpenAPIDocument;
     const schemas = definition.components!.schemas!;
 
     // Pet discovers Cat through inheritance; Cat references Collar, which references Cat again.
@@ -108,7 +108,7 @@ describe('OpenAPIReducer discriminator dependencies', () => {
 
 describe('OpenAPIPruner discriminator dependencies', () => {
   it('removes the unused discriminator family and retains the family referenced by the remaining path', () => {
-    const definition = structuredClone(petDiscriminator) as OASDocument;
+    const definition = structuredClone(petDiscriminator) as OpenAPIDocument;
     const schemas = definition.components!.schemas!;
     schemas.UnusedParent = { type: 'object', discriminator: { propertyName: 'kind' } };
     schemas.UnusedChild = { allOf: [{ $ref: '#/components/schemas/UnusedParent' }] };

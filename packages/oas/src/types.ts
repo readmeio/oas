@@ -152,7 +152,7 @@ export type OpenAPIDocumentWithWebhooks = (OpenAPI31Document | OpenAPI32Document
   webhooks: NonNullable<OpenAPI31Document['webhooks'] | OpenAPI32Document['webhooks']>;
 };
 
-export function hasWebhooks(document: OASDocument): document is OpenAPIDocumentWithWebhooks {
+export function hasWebhooks(document: OpenAPIDocument): document is OpenAPIDocumentWithWebhooks {
   return 'webhooks' in document && document.webhooks !== undefined;
 }
 

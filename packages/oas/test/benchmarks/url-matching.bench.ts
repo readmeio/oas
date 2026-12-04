@@ -1,4 +1,4 @@
-import type { HttpMethods, OASDocument } from '../../src/types.js';
+import type { HttpMethods, OpenAPIDocument } from '../../src/types.js';
 
 import petstore from '@readme/oas-examples/3.0/json/petstore.json' with { type: 'json' };
 import { describe, test } from 'vitest';
@@ -31,7 +31,7 @@ function buildLookups(oas: Oas): [string, HttpMethods][] {
 const petstoreOas = Oas.init(structuredClone(petstore));
 const petstoreLookups = buildLookups(petstoreOas);
 
-const docusignOas = Oas.init(structuredClone(docusign as unknown as OASDocument));
+const docusignOas = Oas.init(structuredClone(docusign as unknown as OpenAPIDocument));
 const docusignLookups = buildLookups(docusignOas);
 
 describe(`URL to operation matching (petstore, 14 paths, ${petstoreLookups.length} lookups)`, () => {

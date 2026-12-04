@@ -1,5 +1,5 @@
 import type { toJSONSchemaOptions } from '../../lib/openapi-to-json-schema.js';
-import type { MediaTypeObject, OASDocument, ReferenceObject, ResponseObject, SchemaObject } from '../../types.js';
+import type { MediaTypeObject, OpenAPIDocument, ReferenceObject, ResponseObject, SchemaObject } from '../../types.js';
 import type { Operation } from '../index.js';
 
 import { applyDiscriminatorOneOfToUsedSchemas } from '../../lib/build-discriminator-one-of.js';
@@ -114,7 +114,7 @@ function buildHeadersSchema(response: ResponseObject, schemaOptions: toJSONSchem
  */
 export function getResponseAsJSONSchema(
   operation: Operation,
-  api: OASDocument,
+  api: OpenAPIDocument,
   statusCode: number | string,
   opts?: {
     includeDiscriminatorMappingRefs?: boolean;

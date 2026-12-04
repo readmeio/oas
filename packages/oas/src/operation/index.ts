@@ -6,7 +6,7 @@ import type {
   MediaTypeObject,
   OAS31Document,
   OAS32Document,
-  OASDocument,
+  OpenAPIDocument,
   OperationMethod,
   OperationObject,
   ParameterObject,
@@ -66,7 +66,7 @@ export class Operation {
   /**
    * OpenAPI API Definition that this operation originated from.
    */
-  api: OASDocument;
+  api: OpenAPIDocument;
 
   /**
    * Path that this operation is targeted towards.

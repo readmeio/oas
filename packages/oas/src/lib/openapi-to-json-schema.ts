@@ -1,4 +1,4 @@
-import type { ExampleObject, JSONSchema, OASDocument, ReferenceObject, SchemaObject } from '../types.js';
+import type { ExampleObject, JSONSchema, OpenAPIDocument, ReferenceObject, SchemaObject } from '../types.js';
 import type { JSONSchema4, JSONSchema7TypeName } from 'json-schema';
 import type { Options as JSONSchemaMergeAllOfOptions } from 'json-schema-merge-allof';
 
@@ -83,7 +83,7 @@ export interface toJSONSchemaOptions {
   /**
    * An OpenAPI definition to use for schema `$ref` pointer resolutions.
    */
-  definition?: OASDocument;
+  definition?: OpenAPIDocument;
 
   /**
    * Object containing a global set of defaults that we should apply to schemas that match it.
@@ -149,7 +149,7 @@ function isPendingSchema(s: SchemaObject): boolean {
   return isObject(s) && '__pending' in s && (s as Record<string, unknown>).__pending === true;
 }
 
-export function getSchemaVersionString(schema: SchemaObject, api: OASDocument): string {
+export function getSchemaVersionString(schema: SchemaObject, api: OpenAPIDocument): string {
   // If we're not on OpenAPI 3.1+ then we should fall back to the default schema version.
   if (isOpenAPI30(api)) {
     // This should remain as an HTTP url, not HTTPS.
@@ -507,7 +507,7 @@ function resolveAndCacheRefSchema({
   refLogger,
 }: {
   schema: ReferenceObject;
-  definition: OASDocument;
+  definition: OpenAPIDocument;
   usedSchemas: Map<string, SchemaObject>;
   seenRefs: Set<string>;
   conversionOptions: toJSONSchemaOptions;
