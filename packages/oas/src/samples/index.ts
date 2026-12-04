@@ -4,7 +4,7 @@
  * @license Apache-2.0
  * @see {@link https://github.com/swagger-api/swagger-ui/blob/master/src/core/plugins/samples/fn.js}
  */
-import type { OASDocument, SchemaObject } from '../types.js';
+import type { OpenAPIDocument, SchemaObject } from '../types.js';
 
 import mergeJSONSchemaAllOf from 'json-schema-merge-allof';
 
@@ -80,7 +80,7 @@ const primitive = (schema: SchemaObject) => {
  */
 function getDeclaredTypes(
   schema: unknown,
-  definition?: OASDocument,
+  definition?: OpenAPIDocument,
   seenRefs = new Set<string>(),
 ): string[] | undefined {
   const resolved = objectify(dereferenceRef(schema, definition, seenRefs));
@@ -105,7 +105,7 @@ function getDeclaredTypes(
  * Parse a schema-level example that was written as a JSON-encoded string when the schema says the
  * value is meant to be an array or object.
  */
-function parseStringifiedExample(example: unknown, schema: unknown, definition?: OASDocument) {
+function parseStringifiedExample(example: unknown, schema: unknown, definition?: OpenAPIDocument) {
   if (typeof example !== 'string' || !/^\s*[[{]/.test(example)) {
     return example;
   }
@@ -135,7 +135,7 @@ export default function sampleFromSchema(
     /**
      * An OpenAPI definition to use when resolving `$ref` pointers.
      */
-    definition?: OASDocument;
+    definition?: OpenAPIDocument;
 
     /**
      * If you wish to include data that's flagged as `readOnly`.
@@ -191,7 +191,7 @@ export default function sampleFromSchema(
 function sampleFromResolvedSchema(
   schema: Record<string, any>,
   opts: {
-    definition?: OASDocument;
+    definition?: OpenAPIDocument;
     includeReadOnly?: boolean;
     includeWriteOnly?: boolean;
     seenRefs?: Set<string>;

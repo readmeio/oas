@@ -1,4 +1,4 @@
-import type { OASDocument, OperationObject } from '../../types.js';
+import type { OpenAPIDocument, OperationObject } from '../../types.js';
 import type { MediaTypeExample } from './get-mediatype-examples.js';
 
 import { resolveMediaType } from '../../lib/media-type.js';
@@ -18,7 +18,7 @@ export interface ResponseExample {
  *
  * @param operation Operation to retrieve response examples for.
  */
-export function getResponseExamples(operation: OperationObject, definition: OASDocument): ResponseExample[] {
+export function getResponseExamples(operation: OperationObject, definition: OpenAPIDocument): ResponseExample[] {
   return Object.keys(operation.responses || {})
     .map(status => {
       let response = operation.responses?.[status];

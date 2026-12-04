@@ -1,7 +1,7 @@
 import type {
   AuthForHAR,
   KeyedSecuritySchemeObject,
-  OASDocument,
+  OpenAPIDocument,
   SecuritySchemeDefaultAuthPrimitive,
   User,
 } from '../types.js';
@@ -99,7 +99,7 @@ export function getByScheme(
  * @param user User
  * @param selectedApp The user app to retrieve an auth key for.
  */
-export function getAuth(api: OASDocument, user: User, selectedApp?: number | string): AuthForHAR {
+export function getAuth(api: OpenAPIDocument, user: User, selectedApp?: number | string): AuthForHAR {
   return Object.keys(api?.components?.securitySchemes || {})
     .map(scheme => {
       const securityScheme = dereferenceRef(api.components?.securitySchemes?.[scheme], api);

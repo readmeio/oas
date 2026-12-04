@@ -1,6 +1,6 @@
 {
   "name": "oas-normalize",
-  "version": "18.0.3",
+  "version": "19.0.0",
   "description": "Tooling for converting, validating, and parsing OpenAPI, Swagger, and Postman API definitions",
   "type": "module",
   "exports": {
@@ -67,7 +67,7 @@
   },
   "license": "MIT",
   "dependencies": {
-    "@readme/openapi-parser": "^10.0.0",
+    "@readme/openapi-parser": "^11.0.0",
     "@readme/postman-to-openapi": "^4.1.0",
     "js-yaml": "^5.5.0",
     "swagger2openapi": "^7.0.8"
@@ -76,8 +76,8 @@
     "@readme/oas-examples": "file:../oas-examples",
     "@types/swagger2openapi": "^7.0.4",
     "@typescript/native": "npm:typescript@^7.0.2",
-    "nock": "^14.0.11",
-    "tsdown": "^0.23.5",
-    "vitest": "^5.1.0"
+    "nock": "^15.0.7",
+    "tsdown": "^0.23.8",
+    "vitest": "^5.1.2"
   }
 }

@@ -1,4 +1,4 @@
-import type { OASDocument } from '../../src/types.js';
+import type { OpenAPIDocument } from '../../src/types.js';
 
 import petstoreSpec from '@readme/oas-examples/3.0/json/petstore.json' with { type: 'json' };
 import { describe, expect, it, vi } from 'vitest';
@@ -12,7 +12,7 @@ import pathItemsComponentSpec from '../__datasets__/pathitems-component.json' wi
 
 describe('#dereferenceOas()', () => {
   it('should not fail on a empty, null or undefined API definitions', async () => {
-    await expect(dereferenceOas({} as OASDocument)).resolves.toMatchObject({ circularRefs: [] });
+    await expect(dereferenceOas({} as OpenAPIDocument)).resolves.toMatchObject({ circularRefs: [] });
   });
 
   it('should dereference the current OAS', async () => {
@@ -20,7 +20,7 @@ describe('#dereferenceOas()', () => {
       $ref: '#/components/requestBodies/Pet',
     });
 
-    const { api: spec } = await dereferenceOas(structuredClone(petstoreSpec) as OASDocument);
+    const { api: spec } = await dereferenceOas(structuredClone(petstoreSpec) as OpenAPIDocument);
 
     expect(spec.components?.schemas?.Pet).toBeDefined();
     expect(spec.paths?.['/pet']?.post?.requestBody).toStrictEqual({
@@ -38,13 +38,15 @@ describe('#dereferenceOas()', () => {
   });
 
   it('should support primitive component schemas', async () => {
-    const { api: spec } = await dereferenceOas(structuredClone(primitiveComponentsSpec) as unknown as OASDocument);
+    const { api: spec } = await dereferenceOas(structuredClone(primitiveComponentsSpec) as unknown as OpenAPIDocument);
 
     expect(spec.components?.schemas?.primitive).toBe(true);
   });
 
   it('should support `$ref` pointers existing alongside `description` in OpenAPI 3.1 definitions', async () => {
-    const { api: spec } = await dereferenceOas(structuredClone(dereferenceHandling3_1Spec) as unknown as OASDocument);
+    const { api: spec } = await dereferenceOas(
+      structuredClone(dereferenceHandling3_1Spec) as unknown as OpenAPIDocument,
+    );
 
     expect(spec.paths?.['/']?.get?.parameters).toStrictEqual([
       {
@@ -74,7 +76,7 @@ describe('#dereferenceOas()', () => {
   });
 
   it('should be able to handle a circular schema without erroring', async () => {
-    const { api: spec } = await dereferenceOas(structuredClone(circularSpec) as unknown as OASDocument);
+    const { api: spec } = await dereferenceOas(structuredClone(circularSpec) as unknown as OpenAPIDocument);
 
     // $refs should remain in the OAS because they're circular and are ignored.
     expect(spec.paths?.['/']?.get).toStrictEqual({
@@ -100,7 +102,7 @@ describe('#dereferenceOas()', () => {
 
   it('should be able to handle a schema with specification-invalid component names without erroring', async () => {
     const { api: spec } = await dereferenceOas(
-      structuredClone(invalidComponentSchemaNamesSpec) as unknown as OASDocument,
+      structuredClone(invalidComponentSchemaNamesSpec) as unknown as OpenAPIDocument,
     );
 
     expect(spec.paths?.['/pet']?.post?.requestBody).toMatchObject({
@@ -120,7 +122,7 @@ describe('#dereferenceOas()', () => {
   });
 
   it('should be able to handle OpenAPI 3.1 `pathItem` reference objects', async () => {
-    const { api: spec } = await dereferenceOas(structuredClone(pathItemsComponentSpec) as unknown as OASDocument);
+    const { api: spec } = await dereferenceOas(structuredClone(pathItemsComponentSpec) as unknown as OpenAPIDocument);
 
     expect(spec.paths?.['/pet/:id']?.put).toStrictEqual({
       tags: ['pet'],
@@ -141,7 +143,7 @@ describe('#dereferenceOas()', () => {
 
   describe('blocking', () => {
     it('should only dereference once when called multiple times', async () => {
-      const api = structuredClone(petstoreSpec) as OASDocument;
+      const api = structuredClone(petstoreSpec) as OpenAPIDocument;
       const spy = vi.fn<never>();
 
       await Promise.all([
@@ -157,7 +159,7 @@ describe('#dereferenceOas()', () => {
     });
 
     it('should only **ever** dereference once', async () => {
-      const api = structuredClone(petstoreSpec) as OASDocument;
+      const api = structuredClone(petstoreSpec) as OpenAPIDocument;
       const spy = vi.fn<never>();
 
       await dereferenceOas(api, { cb: spy });

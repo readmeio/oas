@@ -1,7 +1,7 @@
 {
   "name": "@readme/oas-to-snippet",
   "description": "Transform an OpenAPI operation into a code snippet",
-  "version": "39.0.0",
+  "version": "40.0.0",
   "author": "Jon Ursenbach <jon@readme.io>",
   "license": "MIT",
   "sideEffects": false,
@@ -50,16 +50,16 @@
   },
   "dependencies": {
     "@readme/httpsnippet": "^11.4.1",
-    "@readme/oas-to-har": "^39.0.0",
-    "oas": "^39.0.1"
+    "@readme/oas-to-har": "^40.0.0",
+    "oas": "^40.0.0"
   },
   "devDependencies": {
     "@readme/oas-examples": "file:../oas-examples",
-    "@types/har-format": "^1.2.14",
-    "@types/node": "^25.3.0",
+    "@types/har-format": "^1.2.16",
+    "@types/node": "^26.6.11",
     "@typescript/native": "npm:typescript@^7.0.2",
     "har-examples": "file:../har-examples",
-    "tsdown": "^0.23.5",
-    "vitest": "^5.1.0"
+    "tsdown": "^0.23.8",
+    "vitest": "^5.1.2"
   }
 }

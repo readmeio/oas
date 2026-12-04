@@ -1,4 +1,4 @@
-import type { MediaTypeObject, OASDocument } from '../types.js';
+import type { MediaTypeObject, OpenAPIDocument } from '../types.js';
 import type * as OAS30 from '@scalar/openapi-types/3.0';
 import type * as OAS31 from '@scalar/openapi-types/3.1';
 import type * as OAS32 from '@scalar/openapi-types/3.2';
@@ -20,7 +20,7 @@ type MediaTypeSchema =
  *
  * @see {@link https://spec.openapis.org/oas/v3.2.0.html#media-type-object}
  */
-export function resolveMediaType(entry: unknown, definition: OASDocument): MediaTypeObject | undefined {
+export function resolveMediaType(entry: unknown, definition: OpenAPIDocument): MediaTypeObject | undefined {
   if (!entry || typeof entry !== 'object') {
     return undefined;
   }

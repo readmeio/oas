@@ -1,4 +1,4 @@
-import type { OASDocument } from '../types.js';
+import type { OpenAPIDocument } from '../types.js';
 
 import { OpenAPITransformer } from '../lib/transformer/index.js';
 
@@ -6,7 +6,7 @@ import { OpenAPITransformer } from '../lib/transformer/index.js';
 export { OpenAPITransformer };
 
 export class OpenAPIPruner extends OpenAPITransformer {
-  private constructor(definition: OASDocument) {
+  private constructor(definition: OpenAPIDocument) {
     super(definition, {
       mode: 'prune',
     });
@@ -20,7 +20,7 @@ export class OpenAPIPruner extends OpenAPITransformer {
    *
    * @param definition OpenAPI definition to prune.
    */
-  static init(definition: OASDocument): OpenAPIPruner {
+  static init(definition: OpenAPIDocument): OpenAPIPruner {
     return new OpenAPIPruner(definition);
   }
 
@@ -99,7 +99,7 @@ export class OpenAPIPruner extends OpenAPITransformer {
   }
 
   /** Prune the configured tags, paths, operations, operation IDs, and webhooks from the definition. */
-  prune(): OASDocument {
+  prune(): OpenAPIDocument {
     return this.transform();
   }
 }

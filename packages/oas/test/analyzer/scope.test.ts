@@ -1,4 +1,4 @@
-import type { OAS31Document, OAS32Document, OASDocument } from '../../src/types.js';
+import type { OAS31Document, OAS32Document, OpenAPIDocument } from '../../src/types.js';
 
 import petstore from '@readme/oas-examples/3.0/json/petstore.json' with { type: 'json' };
 import webhooksSpec from '@readme/oas-examples/3.1/json/webhooks.json' with { type: 'json' };
@@ -14,7 +14,7 @@ import additionalOperationsSpec from '../__datasets__/additional-operations.json
 
 describe('#computeOperationScope()', () => {
   it('should scope to the operation itself, and its security scheme, when it has no other `$ref` pointers', () => {
-    const scope = computeOperationScope(petstore as OASDocument, '/store/inventory', 'get');
+    const scope = computeOperationScope(petstore as OpenAPIDocument, '/store/inventory', 'get');
 
     expect(scope.rootPointer).toBe('/paths/~1store~1inventory/get');
     expect(scope.reachableRefs).toStrictEqual(new Set(['#/components/securitySchemes/api_key']));
@@ -25,7 +25,7 @@ describe('#computeOperationScope()', () => {
     // schemas are themselves `$ref` pointers to `#/components/schemas/Pet`, which itself contains
     // `$ref` pointers to `Category` and `Tag`. All of that should be reachable, even though none of
     // it is directly on the operation.
-    const scope = computeOperationScope(petstore as OASDocument, '/pet', 'post');
+    const scope = computeOperationScope(petstore as OpenAPIDocument, '/pet', 'post');
 
     expect(scope.reachableRefs).toStrictEqual(
       new Set([
@@ -39,7 +39,7 @@ describe('#computeOperationScope()', () => {
   });
 
   it('should be case-insensitive for both the path and the method', () => {
-    const scope = computeOperationScope(petstore as OASDocument, '/PET', 'POST');
+    const scope = computeOperationScope(petstore as OpenAPIDocument, '/PET', 'POST');
 
     expect(scope.rootPointer).toBe('/paths/~1pet/post');
   });
@@ -87,7 +87,7 @@ describe('#computeOperationScope()', () => {
           Pet: { type: 'object', properties: { name: { type: 'string' } } },
         },
       },
-    } as OASDocument;
+    } as OpenAPIDocument;
 
     const scope = computeOperationScope(definition, '/PETS/SEARCH', 'QUERY');
 
@@ -100,7 +100,7 @@ describe('#computeOperationScope()', () => {
 
   it('should scope operation-level security requirements to their security scheme', () => {
     // `GET /pet/{petId}` uses `api_key`, not the `petstore_auth` that `POST /pet` uses.
-    const scope = computeOperationScope(petstore as OASDocument, '/pet/{petId}', 'get');
+    const scope = computeOperationScope(petstore as OpenAPIDocument, '/pet/{petId}', 'get');
 
     expect(scope.reachableRefs.has('#/components/securitySchemes/api_key')).toBe(true);
     expect(scope.reachableRefs.has('#/components/securitySchemes/petstore_auth')).toBe(false);
@@ -270,7 +270,7 @@ describe('#computeOperationScope()', () => {
   });
 
   it('should resolve OpenAPI 3.2 `additionalOperations` and anchor scope within that map', () => {
-    const scope = computeOperationScope(additionalOperationsSpec as OASDocument, '/files/{id}', 'COPY');
+    const scope = computeOperationScope(additionalOperationsSpec as OpenAPIDocument, '/files/{id}', 'COPY');
 
     expect(scope.rootPointer).toBe('/paths/~1files~1{id}/additionalOperations/COPY');
     expect(scope.extraPointers).toStrictEqual(['/paths/~1files~1{id}/parameters']);
@@ -291,7 +291,7 @@ describe('#computeOperationScope()', () => {
   });
 
   it('should be case-insensitive for `additionalOperations` methods', () => {
-    const scope = computeOperationScope(additionalOperationsSpec as OASDocument, '/FILES/{id}', 'lock');
+    const scope = computeOperationScope(additionalOperationsSpec as OpenAPIDocument, '/FILES/{id}', 'lock');
 
     expect(scope.rootPointer).toBe('/paths/~1files~1{id}/additionalOperations/LOCK');
     expect(scope.reachableRefs.has('#/components/securitySchemes/LockToken')).toBe(true);
@@ -308,17 +308,17 @@ describe('#computeOperationScope()', () => {
           },
         },
       },
-    } as OASDocument;
+    } as OpenAPIDocument;
 
     expect(() => computeOperationScope(definition, '/files', 'COPY')).toThrow('Operation `COPY /files` not found.');
   });
 
   it('should throw if the path does not exist', () => {
-    expect(() => computeOperationScope(petstore as OASDocument, '/nope', 'get')).toThrow('Path `/nope` not found.');
+    expect(() => computeOperationScope(petstore as OpenAPIDocument, '/nope', 'get')).toThrow('Path `/nope` not found.');
   });
 
   it('should throw if the operation does not exist on an otherwise valid path', () => {
-    expect(() => computeOperationScope(petstore as OASDocument, '/pet', 'trace')).toThrow(
+    expect(() => computeOperationScope(petstore as OpenAPIDocument, '/pet', 'trace')).toThrow(
       'Operation `trace /pet` not found.',
     );
   });
@@ -452,7 +452,7 @@ describe('#computeWebhookScope()', () => {
 });
 
 describe('#isPointerInScope()', () => {
-  const scope = computeOperationScope(petstore as OASDocument, '/pet', 'post');
+  const scope = computeOperationScope(petstore as OpenAPIDocument, '/pet', 'post');
 
   it('should consider the operation itself in scope', () => {
     expect(isPointerInScope('/paths/~1pet/post/requestBody', scope)).toBe(true);

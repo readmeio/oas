@@ -1,4 +1,4 @@
-import type { OASDocument } from '../types.js';
+import type { OpenAPIDocument } from '../types.js';
 
 import { OpenAPITransformer } from '../lib/transformer/index.js';
 
@@ -6,7 +6,7 @@ import { OpenAPITransformer } from '../lib/transformer/index.js';
 export { OpenAPITransformer };
 
 export class OpenAPIReducer extends OpenAPITransformer {
-  private constructor(definition: OASDocument) {
+  private constructor(definition: OpenAPIDocument) {
     super(definition, {
       mode: 'reduce',
     });
@@ -30,7 +30,7 @@ export class OpenAPIReducer extends OpenAPITransformer {
    *
    * @param definition An OpenAPI definition to reduce.
    */
-  static init(definition: OASDocument): OpenAPIReducer {
+  static init(definition: OpenAPIDocument): OpenAPIReducer {
     return new OpenAPIReducer(definition);
   }
 
@@ -114,7 +114,7 @@ export class OpenAPIReducer extends OpenAPITransformer {
    * Reduce the current OpenAPI definition down to the configured filters.
    *
    */
-  reduce(): OASDocument {
+  reduce(): OpenAPIDocument {
     return this.transform();
   }
 }

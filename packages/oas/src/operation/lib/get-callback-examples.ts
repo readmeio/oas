@@ -1,4 +1,4 @@
-import type { OASDocument, OperationObject } from '../../types.js';
+import type { OpenAPIDocument, OperationObject } from '../../types.js';
 import type { ResponseExample } from './get-response-examples.js';
 
 import { dereferenceRef } from '../../lib/refs.js';
@@ -19,7 +19,7 @@ export interface CallbackExample {
  *
  * @param operation Operation to retrieve callback examples from.
  */
-export function getCallbackExamples(operation: OperationObject, definition: OASDocument): CallbackExample[] {
+export function getCallbackExamples(operation: OperationObject, definition: OpenAPIDocument): CallbackExample[] {
   if (!operation.callbacks) {
     return [];
   }

@@ -6,7 +6,7 @@ import type {
   HttpMethods,
   JSONSchema,
   MediaTypeObject,
-  OASDocument,
+  OpenAPIDocument,
   OperationObject,
   ParameterObject,
   SchemaObject,
@@ -63,7 +63,7 @@ function formatter(
   param: ParameterObject,
   type: 'body' | 'cookie' | 'header' | 'path' | 'query',
   onlyIfExists = false,
-  api?: OASDocument,
+  api?: OpenAPIDocument,
 ) {
   if (param.style) {
     const value = getParamValue(values, param, type);
@@ -81,7 +81,13 @@ function formatter(
     value = undefined;
   } else if (param.required && param.schema && typeof param.schema === 'object') {
     const schema = isRef(param.schema) ? dereferenceRef(param.schema, api) : param.schema;
-    if (schema && typeof schema === 'object' && !isRef(schema) && schema.default) {
+    if (
+      schema &&
+      typeof schema === 'object' &&
+      !isRef(schema) &&
+      // `0` and `false` are usable defaults.
+      (schema.default || schema.default === 0 || schema.default === false)
+    ) {
       value = schema.default;
     } else if (param.content) {
       const contentType = getParameterContentType(param);

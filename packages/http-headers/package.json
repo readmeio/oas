@@ -1,6 +1,6 @@
 {
   "name": "@readme/http-headers",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "Retrieve HTTP Header descriptions from MDN.",
   "license": "MIT",
   "author": "Gabe Ratcliff",
@@ -44,7 +44,7 @@
   },
   "devDependencies": {
     "@typescript/native": "npm:typescript@^7.0.2",
-    "tsdown": "^0.23.5",
-    "vitest": "^5.1.0"
+    "tsdown": "^0.23.8",
+    "vitest": "^5.1.2"
   }
 }

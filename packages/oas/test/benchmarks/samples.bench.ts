@@ -1,4 +1,4 @@
-import type { HttpMethods, OASDocument } from '../../src/types.js';
+import type { HttpMethods, OpenAPIDocument } from '../../src/types.js';
 
 import { describe, test } from 'vitest';
 
@@ -7,7 +7,7 @@ import docusign from '../__datasets__/docusign.json' with { type: 'json' };
 
 const httpMethods = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'];
 
-function sampleOperations(definition: OASDocument, count: number): [string, HttpMethods][] {
+function sampleOperations(definition: OpenAPIDocument, count: number): [string, HttpMethods][] {
   const operations: [string, HttpMethods][] = [];
 
   Object.keys(definition.paths || {}).forEach(path => {
@@ -25,7 +25,7 @@ function sampleOperations(definition: OASDocument, count: number): [string, Http
   return operations.slice(0, count);
 }
 
-function buildAllOfChainDefinition(chainLength: number, propertyCount: number): OASDocument {
+function buildAllOfChainDefinition(chainLength: number, propertyCount: number): OpenAPIDocument {
   return {
     openapi: '3.0.3',
     info: { title: 'allOf chain', version: '1.0' },
@@ -64,7 +64,7 @@ function buildAllOfChainDefinition(chainLength: number, propertyCount: number): 
   };
 }
 
-const docusignDefinition = docusign as unknown as OASDocument;
+const docusignDefinition = docusign as unknown as OpenAPIDocument;
 const docusignOperations = sampleOperations(docusignDefinition, 50);
 const allOfChainDefinition = buildAllOfChainDefinition(200, 100);
 

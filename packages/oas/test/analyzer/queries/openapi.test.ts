@@ -1,4 +1,4 @@
-import type { OASDocument } from '../../../src/types.js';
+import type { OpenAPIDocument } from '../../../src/types.js';
 
 import callbacks from '@readme/oas-examples/3.0/json/callbacks.json' with { type: 'json' };
 import complexNesting from '@readme/oas-examples/3.0/json/complex-nesting.json' with { type: 'json' };
@@ -43,7 +43,7 @@ import responses from '../../__datasets__/responses.json' with { type: 'json' };
 describe('analyzer queries (OpenAPI)', () => {
   describe('#analyzeAdditionalProperties()', () => {
     it('should discover `additionalProperties` usage within a definition that has it', () => {
-      expect(analyzeAdditionalProperties(additionalProperties as unknown as OASDocument)).toStrictEqual([
+      expect(analyzeAdditionalProperties(additionalProperties as unknown as OpenAPIDocument)).toStrictEqual([
         '#/paths/~1post/post/requestBody/content/application~1json/schema/properties/object with `additionalProperties: $ref, simple`/additionalProperties',
         '#/paths/~1post/post/requestBody/content/application~1json/schema/properties/object with `additionalProperties: $ref, with $ref`/additionalProperties',
         '#/paths/~1post/post/requestBody/content/application~1json/schema/properties/object with `additionalProperties: anyOf` (polymorphic)/additionalProperties',
@@ -67,23 +67,23 @@ describe('analyzer queries (OpenAPI)', () => {
     });
 
     it('should discover `additionalProperties` usage within `$ref` pointers', () => {
-      expect(analyzeAdditionalProperties(complexNesting as OASDocument)).toStrictEqual([
+      expect(analyzeAdditionalProperties(complexNesting as OpenAPIDocument)).toStrictEqual([
         '#/components/schemas/ObjectOfAdditionalPropertiesObjectPolymorphism/additionalProperties',
       ]);
     });
 
     it("should not find where it doesn't exist", () => {
-      expect(analyzeAdditionalProperties(security as OASDocument)).toHaveLength(0);
+      expect(analyzeAdditionalProperties(security as OpenAPIDocument)).toHaveLength(0);
     });
   });
 
   describe('#analyzeCallbacks()', () => {
     it('should discover `callbacks` usage within a definition that has it', () => {
-      expect(analyzeCallbacks(callbacks as OASDocument)).toStrictEqual(['#/paths/~1streams/post/callbacks']);
+      expect(analyzeCallbacks(callbacks as OpenAPIDocument)).toStrictEqual(['#/paths/~1streams/post/callbacks']);
     });
 
     it("should not find where it doesn't exist", () => {
-      expect(analyzeCallbacks(readmeLegacy as OASDocument)).toHaveLength(0);
+      expect(analyzeCallbacks(readmeLegacy as OpenAPIDocument)).toHaveLength(0);
     });
 
     it('should discover callbacks on webhook operations, including OpenAPI 3.2 `additionalOperations`', () => {
@@ -116,7 +116,7 @@ describe('analyzer queries (OpenAPI)', () => {
             },
           },
         },
-      } as OASDocument;
+      } as OpenAPIDocument;
 
       expect(analyzeCallbacks(definition)).toStrictEqual([
         '#/webhooks/fileCopied/additionalOperations/NOTIFY/callbacks',
@@ -154,7 +154,7 @@ describe('analyzer queries (OpenAPI)', () => {
             },
           },
         },
-      } as OASDocument;
+      } as OpenAPIDocument;
 
       expect(analyzeCallbacks(definition)).toStrictEqual(['#/paths/~1files/post/callbacks']);
     });
@@ -165,13 +165,13 @@ describe('analyzer queries (OpenAPI)', () => {
           .properties.stats.properties,
       ).toHaveProperty('callbacks');
 
-      expect(analyzeCallbacks(readme as unknown as OASDocument)).toHaveLength(0);
+      expect(analyzeCallbacks(readme as unknown as OpenAPIDocument)).toHaveLength(0);
     });
   });
 
   describe('#analyzeCircularRefs()', () => {
     it('should determine if a definition has circular refs when it does', async () => {
-      await expect(analyzeCircularRefs(circular as OASDocument)).resolves.toStrictEqual([
+      await expect(analyzeCircularRefs(circular as OpenAPIDocument)).resolves.toStrictEqual([
         '#/components/schemas/BodyPart/properties/parent',
         '#/components/schemas/FormDataBodyPart/properties/parent',
         '#/components/schemas/MultiPart/properties/bodyParts/items',
@@ -185,13 +185,13 @@ describe('analyzer queries (OpenAPI)', () => {
     });
 
     it("should not find where it doesn't exist", async () => {
-      await expect(analyzeCircularRefs(readme as unknown as OASDocument)).resolves.toHaveLength(0);
+      await expect(analyzeCircularRefs(readme as unknown as OpenAPIDocument)).resolves.toHaveLength(0);
     });
   });
 
   describe('#analyzeCommonParameters()', () => {
     it('should discover common parameters usage within a definition that has it', () => {
-      expect(analyzeCommonParameters(commonParameters as OASDocument)).toStrictEqual([
+      expect(analyzeCommonParameters(commonParameters as OpenAPIDocument)).toStrictEqual([
         '#/paths/~1anything~1{id}/parameters',
         '#/paths/~1anything~1{id}~1override/parameters',
         '#/paths/~1anything~1{id}~1{action}/parameters',
@@ -200,13 +200,13 @@ describe('analyzer queries (OpenAPI)', () => {
     });
 
     it("should not find where it doesn't exist", () => {
-      expect(analyzeCommonParameters(readme as unknown as OASDocument)).toHaveLength(0);
+      expect(analyzeCommonParameters(readme as unknown as OpenAPIDocument)).toHaveLength(0);
     });
   });
 
   describe('#analyzeDiscriminators()', () => {
     it('should discover `discriminator` usage within a definition that has it', () => {
-      expect(analyzeDiscriminators(discriminators as OASDocument)).toStrictEqual([
+      expect(analyzeDiscriminators(discriminators as OpenAPIDocument)).toStrictEqual([
         '#/components/schemas/BaseVehicle/discriminator',
         '#/components/schemas/Pet/discriminator',
         '#/paths/~1discriminator-with-mapping/patch/requestBody/content/application~1json/schema/discriminator',
@@ -220,13 +220,13 @@ describe('analyzer queries (OpenAPI)', () => {
     });
 
     it("should not find where it doesn't exist", () => {
-      expect(analyzeDiscriminators(readme as unknown as OASDocument)).toHaveLength(0);
+      expect(analyzeDiscriminators(readme as unknown as OpenAPIDocument)).toHaveLength(0);
     });
   });
 
   describe('#analyzeLinks()', () => {
     it('should discover `links` usage within a definition that has it', () => {
-      expect(analyzeLinks(links as OASDocument)).toStrictEqual([
+      expect(analyzeLinks(links as OpenAPIDocument)).toStrictEqual([
         '#/components/links',
         '#/paths/~12.0~1repositories~1{username}/get/responses/200/links',
         '#/paths/~12.0~1repositories~1{username}~1{slug}/get/responses/200/links',
@@ -236,7 +236,7 @@ describe('analyzer queries (OpenAPI)', () => {
     });
 
     it("should not find where it doesn't exist", () => {
-      expect(analyzeLinks(readmeLegacy as OASDocument)).toHaveLength(0);
+      expect(analyzeLinks(readmeLegacy as OpenAPIDocument)).toHaveLength(0);
     });
 
     it('should not flag schema properties named `links` as a link', () => {
@@ -244,13 +244,13 @@ describe('analyzer queries (OpenAPI)', () => {
         readme.paths['/images'].post.responses[201].content['application/json'].schema.properties.data.properties,
       ).toHaveProperty('links');
 
-      expect(analyzeLinks(readme as unknown as OASDocument)).toStrictEqual([]);
+      expect(analyzeLinks(readme as unknown as OpenAPIDocument)).toStrictEqual([]);
     });
   });
 
   describe('#analyzeMediaTypes()', () => {
     it('should tally all of the media types used within a definition', () => {
-      expect(analyzeMediaTypes(petstore as OASDocument)).toStrictEqual([
+      expect(analyzeMediaTypes(petstore as OpenAPIDocument)).toStrictEqual([
         'application/json',
         'application/x-www-form-urlencoded',
         'application/xml',
@@ -259,15 +259,18 @@ describe('analyzer queries (OpenAPI)', () => {
     });
 
     it('should include media types from a `$ref` request body in components', () => {
-      const scope = computeOperationScope(petstore as OASDocument, '/pet', 'post');
+      const scope = computeOperationScope(petstore as OpenAPIDocument, '/pet', 'post');
 
-      expect(analyzeMediaTypes(petstore as OASDocument, scope)).toStrictEqual(['application/json', 'application/xml']);
+      expect(analyzeMediaTypes(petstore as OpenAPIDocument, scope)).toStrictEqual([
+        'application/json',
+        'application/xml',
+      ]);
     });
   });
 
   describe('#analyzeParameterSerialization()', () => {
     it('should discover parameter serialization usage within a definition that has it', () => {
-      expect(analyzeParameterSerialization(parameterStyles as unknown as OASDocument)).toStrictEqual([
+      expect(analyzeParameterSerialization(parameterStyles as unknown as OpenAPIDocument)).toStrictEqual([
         '#/paths/~1anything~1headers~1simple/get/parameters/0',
         '#/paths/~1anything~1headers~1simple/get/parameters/1',
         '#/paths/~1anything~1headers~1simple/get/parameters/2',
@@ -313,17 +316,17 @@ describe('analyzer queries (OpenAPI)', () => {
     });
 
     it("should not find where it doesn't exist", () => {
-      expect(analyzeParameterSerialization(readme as unknown as OASDocument)).toHaveLength(0);
+      expect(analyzeParameterSerialization(readme as unknown as OpenAPIDocument)).toHaveLength(0);
     });
   });
 
   describe('#analyzePolymorphism()', () => {
     it('should determine if a definition uses schema polymorphism', () => {
-      expect(analyzePolymorphism(readme as unknown as OASDocument)).toMatchSnapshot();
+      expect(analyzePolymorphism(readme as unknown as OpenAPIDocument)).toMatchSnapshot();
     });
 
     it("should not find where it doesn't exist", () => {
-      expect(analyzePolymorphism(petstore as OASDocument)).toHaveLength(0);
+      expect(analyzePolymorphism(petstore as OpenAPIDocument)).toHaveLength(0);
     });
   });
 
@@ -363,7 +366,7 @@ describe('analyzer queries (OpenAPI)', () => {
 
   describe('#analyzeSecurityTypes()', () => {
     it('should tally all of the security types used within a definition', () => {
-      expect(analyzeSecurityTypes(security as OASDocument)).toStrictEqual([
+      expect(analyzeSecurityTypes(security as OpenAPIDocument)).toStrictEqual([
         'apiKey',
         'http',
         'oauth2',
@@ -374,7 +377,7 @@ describe('analyzer queries (OpenAPI)', () => {
 
   describe('#analyzeServerVariables()', () => {
     it('should determine if a definition uses server variables when it does', () => {
-      expect(analyzeServerVariables(serverVariables as OASDocument)).toStrictEqual([
+      expect(analyzeServerVariables(serverVariables as OpenAPIDocument)).toStrictEqual([
         '#/servers/0',
         '#/servers/1',
         '#/servers/2',
@@ -382,13 +385,13 @@ describe('analyzer queries (OpenAPI)', () => {
     });
 
     it("should not find where it doesn't exist", () => {
-      expect(analyzeServerVariables(readme as unknown as OASDocument)).toHaveLength(0);
+      expect(analyzeServerVariables(readme as unknown as OpenAPIDocument)).toHaveLength(0);
     });
   });
 
   describe('#analyzeTotalOperations()', () => {
     it('should count the total operations used within a definition', () => {
-      expect(analyzeTotalOperations(readme as unknown as OASDocument)).toBe(54);
+      expect(analyzeTotalOperations(readme as unknown as OpenAPIDocument)).toBe(54);
     });
 
     it('should count each method inside an OpenAPI 3.2 `additionalOperations` map', () => {
@@ -406,7 +409,7 @@ describe('analyzer queries (OpenAPI)', () => {
             },
           },
         },
-      } as OASDocument;
+      } as OpenAPIDocument;
 
       // `summary` and `parameters` are Path Item metadata. `COPY` and `LOCK` each count.
       expect(analyzeTotalOperations(definition)).toBe(3);
@@ -455,7 +458,7 @@ describe('analyzer queries (OpenAPI)', () => {
             },
           },
         },
-      } as OASDocument;
+      } as OpenAPIDocument;
 
       // `/pets` contributes `get` and `post`. `/pets/{id}` contributes `put` from the target plus
       // local `get` and `delete` (`get` is shared, so it counts once). `/files/{id}` contributes
@@ -479,7 +482,7 @@ describe('analyzer queries (OpenAPI)', () => {
             post: { responses: { '201': { description: 'Created' } } },
           },
         },
-      } as OASDocument;
+      } as OpenAPIDocument;
 
       // Each path keeps its own method and picks up the other path's method through the `$ref`.
       expect(analyzeTotalOperations(definition)).toBe(4);
@@ -504,7 +507,7 @@ describe('analyzer queries (OpenAPI)', () => {
             $ref: '#/paths/~1shared',
           },
         },
-      } as OASDocument;
+      } as OpenAPIDocument;
 
       // `summary`, `parameters`, `post`, `get`, `$ref`, `delete`, `$ref`.
       expect(analyzeTotalOperations(definition)).toBe(7);
@@ -513,17 +516,17 @@ describe('analyzer queries (OpenAPI)', () => {
 
   describe('#analyzeWebhooks()', () => {
     it('should determine if a definition uses webhooks when it does', () => {
-      expect(analyzeWebhooks(webhooks as OASDocument)).toStrictEqual(['#/webhooks/newPet']);
+      expect(analyzeWebhooks(webhooks as OpenAPIDocument)).toStrictEqual(['#/webhooks/newPet']);
     });
 
     it("should not find where it doesn't exist", () => {
-      expect(analyzeWebhooks(readme as unknown as OASDocument)).toHaveLength(0);
+      expect(analyzeWebhooks(readme as unknown as OpenAPIDocument)).toHaveLength(0);
     });
   });
 
   describe('#analyzeXMLRequests()', () => {
     it('should determine if a definition has XML payloads', () => {
-      expect(analyzeXMLRequests(trainTravel as unknown as OASDocument)).toStrictEqual([
+      expect(analyzeXMLRequests(trainTravel as unknown as OpenAPIDocument)).toStrictEqual([
         '#/paths/~1bookings/post/requestBody/content/application~1xml',
       ]);
     });
@@ -555,13 +558,13 @@ describe('analyzer queries (OpenAPI)', () => {
     });
 
     it("should not find where it doesn't exist", () => {
-      expect(analyzeXMLRequests(readme as unknown as OASDocument)).toHaveLength(0);
+      expect(analyzeXMLRequests(readme as unknown as OpenAPIDocument)).toHaveLength(0);
     });
   });
 
   describe('#analyzeXMLResponses()', () => {
     it('should determine if a definition has XML responses', () => {
-      expect(analyzeXMLResponses(petstore as OASDocument)).toStrictEqual([
+      expect(analyzeXMLResponses(petstore as OpenAPIDocument)).toStrictEqual([
         '#/paths/~1pet~1findByStatus/get/responses/200/content/application~1xml',
         '#/paths/~1pet~1findByTags/get/responses/200/content/application~1xml',
         '#/paths/~1pet~1{petId}/get/responses/200/content/application~1xml',
@@ -601,13 +604,13 @@ describe('analyzer queries (OpenAPI)', () => {
     });
 
     it("should not find where it doesn't exist", () => {
-      expect(analyzeXMLResponses(readme as unknown as OASDocument)).toHaveLength(0);
+      expect(analyzeXMLResponses(readme as unknown as OpenAPIDocument)).toHaveLength(0);
     });
   });
 
   describe('#analyzeXMLSchemas()', () => {
     it('should determine if a definition uses the XML object', () => {
-      expect(analyzeXMLSchemas(trainTravel as unknown as OASDocument)).toStrictEqual([
+      expect(analyzeXMLSchemas(trainTravel as unknown as OpenAPIDocument)).toStrictEqual([
         '#/components/schemas/Booking',
         '#/components/schemas/Problem',
         '#/components/schemas/Station',
@@ -617,11 +620,11 @@ describe('analyzer queries (OpenAPI)', () => {
     });
 
     it('should not detect the `+xml` vendor suffix as an XML object', () => {
-      expect(analyzeXMLSchemas(responses as unknown as OASDocument)).toHaveLength(0);
+      expect(analyzeXMLSchemas(responses as unknown as OpenAPIDocument)).toHaveLength(0);
     });
 
     it("should not find where it doesn't exist", () => {
-      expect(analyzeXMLSchemas(readme as unknown as OASDocument)).toHaveLength(0);
+      expect(analyzeXMLSchemas(readme as unknown as OpenAPIDocument)).toHaveLength(0);
     });
   });
 });

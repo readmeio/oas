@@ -1,6 +1,6 @@
 {
   "name": "jest-expect-jsonschema",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "description": "Jest/Vitest matcher for asserting valid JSON Schema schemas",
   "license": "MIT",
   "author": "Jon Ursenbach <jon@readme.io>",
@@ -68,10 +68,10 @@
     }
   },
   "devDependencies": {
-    "@jest/expect": "^30.0.0",
+    "@jest/expect": "^30.5.2",
     "@types/jest": "^30.0.0",
     "@typescript/native": "npm:typescript@^7.0.2",
-    "tsdown": "^0.23.5",
-    "vitest": "^5.1.0"
+    "tsdown": "^0.23.8",
+    "vitest": "^5.1.2"
   }
 }

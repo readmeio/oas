@@ -1,4 +1,4 @@
-import type { HttpMethods, OASDocument } from '../src/types.js';
+import type { HttpMethods, OpenAPIDocument } from '../src/types.js';
 
 import petstoreSpec from '@readme/oas-examples/3.0/json/petstore.json' with { type: 'json' };
 import serverPathLevelSpec from '@readme/oas-examples/3.0/json/server-path-level.json' with { type: 'json' };
@@ -47,8 +47,8 @@ describe('Oas', () => {
     expect(petstore.api.info.version).toBe('1.0.0');
   });
 
-  it('should be able to accept an `OASDocument` in the constructor', () => {
-    expect(new Oas(petstoreSpec as OASDocument).getVersion()).toBe('3.0.0');
+  it('should be able to accept an `OpenAPIDocument` in the constructor', () => {
+    expect(new Oas(petstoreSpec as OpenAPIDocument).getVersion()).toBe('3.0.0');
   });
 
   it('should be able to accept a string in the constructor', () => {
@@ -843,7 +843,7 @@ describe('Oas', () => {
               },
             },
           },
-        } as OASDocument);
+        } as OpenAPIDocument);
 
         expect(oas.operation('/files', 'COPY').schema).toStrictEqual({ parameters: [] });
       });
@@ -906,7 +906,7 @@ describe('Oas', () => {
             },
           },
         },
-      } as OASDocument);
+      } as OpenAPIDocument);
 
       expect(oas.findOperation('https://root.example.com/files/1', 'copy')).toMatchObject({
         url: { path: '/files/:id', method: 'COPY' },
@@ -1011,7 +1011,7 @@ describe('Oas', () => {
     });
 
     it('should support schemeless servers', () => {
-      const schemeless = structuredClone(petstoreSpec) as OASDocument;
+      const schemeless = structuredClone(petstoreSpec) as OpenAPIDocument;
       schemeless.servers = [{ url: '//petstore.swagger.io/v2' }];
 
       const oas = new Oas(schemeless);
@@ -1092,7 +1092,7 @@ describe('Oas', () => {
     });
 
     it('should not let a root-relative server take priority over a templated one', () => {
-      const spec: OASDocument = {
+      const spec: OpenAPIDocument = {
         openapi: '3.1.0',
         info: { title: 'testing', version: '1.0.0' },
         servers: [{ url: '/' }, { url: 'https://{name}.example.com/v1', variables: { name: { default: 'api' } } }],
@@ -2945,7 +2945,7 @@ describe('Oas', () => {
             post: { operationId: 'createPet', responses: { 201: { description: 'Created' } } },
           },
         },
-      } as OASDocument);
+      } as OpenAPIDocument);
 
       const paths = oas.getPaths();
 
@@ -2966,7 +2966,7 @@ describe('Oas', () => {
             query: { operationId: 'searchPets', responses: { 200: { description: 'OK' } } },
           },
         },
-      } as OASDocument);
+      } as OpenAPIDocument);
 
       expect(Object.keys(oas.getPaths()['/pets/search'])).toStrictEqual(['query']);
     });
@@ -3058,7 +3058,7 @@ describe('Oas', () => {
             },
           },
         },
-      } as OASDocument);
+      } as OpenAPIDocument);
 
       expect(oas.getPaths()).toStrictEqual({
         '/files': {
@@ -3108,7 +3108,7 @@ describe('Oas', () => {
             },
           },
         },
-      } as OASDocument);
+      } as OpenAPIDocument);
 
       expect(oas.getPaths()).toStrictEqual({
         '/files': {},
@@ -3189,7 +3189,7 @@ describe('Oas', () => {
             },
           },
         },
-      } as OASDocument);
+      } as OpenAPIDocument);
 
       expect(oas.getWebhooks()).toStrictEqual({
         fileCopied: {},

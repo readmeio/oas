@@ -1,4 +1,4 @@
-import type { OASDocument, SecuritySchemeObject } from 'oas/types';
+import type { OpenAPIDocument, SecuritySchemeObject } from 'oas/types';
 
 import { describe, expect, it } from 'vitest';
 
@@ -7,12 +7,12 @@ import configureSecurity from '../../src/lib/configure-security.js';
 function createSecurityOAS(scheme: SecuritySchemeObject) {
   return {
     components: { securitySchemes: { busterAuth: scheme } },
-  } as unknown as OASDocument;
+  } as unknown as OpenAPIDocument;
 }
 
 describe('configure-security', () => {
   it('should return an empty object if there is no security keys', () => {
-    expect(configureSecurity({} as OASDocument, {}, '')).toBeUndefined();
+    expect(configureSecurity({} as OpenAPIDocument, {}, '')).toBeUndefined();
   });
 
   it('should return undefined if no values', () => {
@@ -111,7 +111,7 @@ describe('configure-security', () => {
               actualBearer: { type: 'http', scheme: 'bearer' },
             },
           },
-        } as unknown as OASDocument;
+        } as unknown as OpenAPIDocument;
 
         expect(configureSecurity(spec, { busterAuth: 'secret-token' }, 'busterAuth')).toStrictEqual({
           type: 'headers',

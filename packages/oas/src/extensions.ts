@@ -1,5 +1,5 @@
 import type { Operation } from './operation/index.js';
-import type { OASDocument } from './types.js';
+import type { OpenAPIDocument } from './types.js';
 
 /**
  * Enables custom-written code samples to be set for your operations. Use this if you have specific
@@ -375,7 +375,7 @@ export const extensionDefaults: Extensions = {
  * Determing if an OpenAPI definition has an extension set in its root schema.
  *
  */
-export function hasRootExtension(extension: string | keyof Extensions, api: OASDocument): boolean {
+export function hasRootExtension(extension: string | keyof Extensions, api: OpenAPIDocument): boolean {
   return Boolean(api && extension in api);
 }
 
@@ -383,7 +383,7 @@ export function hasRootExtension(extension: string | keyof Extensions, api: OASD
  * Retrieve a custom specification extension off of the API definition.
  *
  */
-export function getExtension(extension: string | keyof Extensions, api: OASDocument, operation?: Operation): any {
+export function getExtension(extension: string | keyof Extensions, api: OpenAPIDocument, operation?: Operation): any {
   if (operation) {
     if (operation.hasExtension('x-readme')) {
       const data = operation.getExtension('x-readme') as Extensions;

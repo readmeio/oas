@@ -1,4 +1,4 @@
-import type { OASDocument, SchemaObject } from '../types.js';
+import type { OpenAPIDocument, SchemaObject } from '../types.js';
 
 import jsonpointer from 'jsonpointer';
 
@@ -21,7 +21,7 @@ export function toPointer($ref: string): string {
  * can retin their original schema names during dereferencing or `$ref` resolution operations.
  *
  */
-export function decorateComponentSchemasWithRefName(api: OASDocument): void {
+export function decorateComponentSchemasWithRefName(api: OpenAPIDocument): void {
   if (!api?.components?.schemas || typeof api.components.schemas !== 'object') {
     return;
   }
@@ -77,7 +77,7 @@ export function decodePointer(str: string): string {
  * @param $ref Reference to look up a schema for.
  * @param definition OpenAPI definition to look for the `$ref` pointer in.
  */
-export function findRef($ref: string, definition: OASDocument | SchemaObject): any {
+export function findRef($ref: string, definition: OpenAPIDocument | SchemaObject): any {
   let currRef = $ref.trim();
   if (currRef === '') {
     // If this ref is empty, don't bother trying to look for it.
@@ -113,7 +113,7 @@ export function findRef($ref: string, definition: OASDocument | SchemaObject): a
  */
 export function dereferenceRef<T>(
   value: T,
-  definition?: OASDocument | SchemaObject,
+  definition?: OpenAPIDocument | SchemaObject,
   seenRefs: Set<string> = new Set<string>(),
 ): T {
   if (value === undefined) {
@@ -167,7 +167,7 @@ export function dereferenceRef<T>(
  */
 export function dereferenceRefDeep<T>(
   value: T,
-  definition?: OASDocument | SchemaObject,
+  definition?: OpenAPIDocument | SchemaObject,
   seenRefs: Set<string> = new Set<string>(),
 ): T {
   if (value === null || value === undefined) return value;

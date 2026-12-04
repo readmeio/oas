@@ -1,6 +1,6 @@
 {
   "name": "@readme/http-status-codes",
-  "version": "9.0.6",
+  "version": "10.0.0",
   "description": "Utility to lookup HTTP status codes",
   "license": "MIT",
   "author": "Jon Ursenbach <jon@ursenba.ch>",
@@ -41,7 +41,7 @@
   },
   "devDependencies": {
     "@typescript/native": "npm:typescript@^7.0.2",
-    "tsdown": "^0.23.5",
-    "vitest": "^5.1.0"
+    "tsdown": "^0.23.8",
+    "vitest": "^5.1.2"
   }
 }
