@@ -28,6 +28,7 @@ describe('`validate.errors.codeFrames` option', () => {
     }
 
     expect(res.errors.length).toBeGreaterThan(0);
+
     for (const error of res.errors) {
       expect(error.message).toMatch(/^\/\S* must /);
       expect(error.message).not.toContain('|');

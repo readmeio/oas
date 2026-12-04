@@ -1,7 +1,7 @@
 // oxlint-disable vitest/expect-expect -- assertions live in the helpers below
 import type { DataForHAR } from '../src/lib/types.js';
 import type { Request } from 'har-format';
-import type { OperationObject } from 'oas/types';
+import type { MediaTypeObject, OperationObject, ParameterObject } from 'oas/types';
 
 import toBeAValidHAR from 'jest-expect-har';
 import Oas from 'oas';
@@ -13,6 +13,21 @@ import commonParameters from './__datasets__/common-parameters.json' with { type
 
 // oxlint-disable-next-line vitest/require-hook
 expect.extend({ toBeAValidHAR });
+
+function specFor(openapi: string, parameter: ParameterObject, path = '/anything/documents/search') {
+  return Oas.init({
+    openapi,
+    info: { title: 'querystring', version: '1.0.0' },
+    paths: {
+      [path]: {
+        get: {
+          operationId: 'searchDocuments',
+          parameters: [parameter],
+        },
+      },
+    },
+  });
+}
 
 // oxlint-disable vitest/no-standalone-expect -- these run when a test calls the helper
 const assertPath = vi.defineHelper(async (operation: OperationObject, formData: DataForHAR, expected: string) => {
@@ -88,9 +103,9 @@ const assertHeaders = vi.defineHelper(
 
 describe('parameter handling', () => {
   describe('querystring', () => {
-    const searchParameter = {
+    const searchParameter: ParameterObject = {
       name: 'search',
-      in: 'querystring' as const,
+      in: 'querystring',
       content: {
         'application/x-www-form-urlencoded': {
           schema: {
@@ -103,21 +118,6 @@ describe('parameter handling', () => {
         },
       },
     };
-
-    function specFor(openapi: string, parameter: typeof searchParameter, path = '/anything/documents/search') {
-      return Oas.init({
-        openapi,
-        info: { title: 'querystring', version: '1.0.0' },
-        paths: {
-          [path]: {
-            get: {
-              operationId: 'searchDocuments',
-              parameters: [parameter],
-            },
-          },
-        },
-      });
-    }
 
     it('writes a form-urlencoded querystring from `formData.query`', async () => {
       const spec = specFor('3.2.0', searchParameter);
@@ -164,7 +164,7 @@ describe('parameter handling', () => {
       const spec = specFor('3.2.0', {
         ...searchParameter,
         content: {
-          'application/json': searchParameter.content['application/x-www-form-urlencoded'],
+          'application/json': searchParameter.content?.['application/x-www-form-urlencoded'] as MediaTypeObject,
         },
       });
       const har = oasToHar(spec, spec.operation('/anything/documents/search', 'get'), {
@@ -278,6 +278,7 @@ describe('parameter handling', () => {
       });
 
       const har = oasToHar(spec, spec.operation('/path-param/{id}', 'get'), {});
+
       await expect(har).toBeAValidHAR();
       expect(har.log.entries[0].request.url).toBe('https://example.com/path-param/id');
     });
@@ -306,6 +307,7 @@ describe('parameter handling', () => {
       });
 
       const har = oasToHar(spec, spec.operation('/path-param/{id}', 'get'), {});
+
       await expect(har).toBeAValidHAR();
       expect(har.log.entries[0].request.url).toBe('https://example.com/path-param/99');
     });
@@ -384,6 +386,7 @@ describe('parameter handling', () => {
       });
 
       const har = oasToHar(spec, spec.operation('/query', 'get'), {});
+
       await expect(har).toBeAValidHAR();
       expect(har.log.entries[0].request.queryString).toStrictEqual([{ name: 'limit', value: '25' }]);
     });
@@ -777,6 +780,7 @@ describe('parameter handling', () => {
         });
 
         const har = oasToHar(spec, spec.operation('/query', 'get'), {});
+
         await expect(har).toBeAValidHAR();
         expect(har.log.entries[0].request.queryString).toStrictEqual([
           { name: 'contentJson', value: encodeURIComponent('{"foo":"default","bar":42}') },
@@ -890,6 +894,7 @@ describe('parameter handling', () => {
       });
 
       const har = oasToHar(spec, spec.operation('/cookie', 'get'), {});
+
       await expect(har).toBeAValidHAR();
       expect(har.log.entries[0].request.cookies).toStrictEqual([{ name: 'session', value: 'anon' }]);
     });
@@ -958,6 +963,7 @@ describe('parameter handling', () => {
       });
 
       const har = oasToHar(spec, spec.operation('/header', 'post'), {});
+
       await expect(har).toBeAValidHAR();
       expect(har.log.entries[0].request.headers).toStrictEqual([{ name: 'X-Auth', value: 'secret-token' }]);
     });
@@ -990,6 +996,7 @@ describe('parameter handling', () => {
       });
 
       const har = oasToHar(spec, spec.operation('/header', 'post'), {});
+
       await expect(har).toBeAValidHAR();
       expect(har.log.entries[0].request.headers).toStrictEqual([{ name: 'X-Auth', value: 'secret-token' }]);
     });
@@ -1432,6 +1439,7 @@ describe('parameter handling', () => {
       const operation = spec.operation('/anything/{id}', 'post');
 
       const existingCount = operation.schema?.parameters?.length || 0;
+
       expect(existingCount).not.toBe(0);
 
       oasToHar(spec, operation, {

@@ -53,14 +53,17 @@ describe('#analyzeOperation()', () => {
 
   it('should scope `securityTypes` down to just the scheme that the operation uses', async () => {
     const addPet = await analyzeOperation(petstore as OpenAPIDocument, { method: 'post', path: '/pet' });
+
     expect(addPet.securityTypes?.found).toStrictEqual(['oauth2']);
 
     const getPetById = await analyzeOperation(petstore as OpenAPIDocument, { method: 'get', path: '/pet/{petId}' });
+
     expect(getPetById.securityTypes?.found).toStrictEqual(['apiKey']);
   });
 
   it('should report an operation total of 1, since a scoped analysis is only ever one operation', async () => {
     const analysis = await analyzeOperation(petstore as OpenAPIDocument, { method: 'post', path: '/pet' });
+
     expect(analysis.operationTotal?.found).toBe(1);
   });
 

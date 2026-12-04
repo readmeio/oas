@@ -515,6 +515,7 @@ formData.append('filename', await new Response(fs.createReadStream('owlbert-shru
 
             if ('install' in supportedLanguages[lang].httpsnippet.targets[target]) {
               const install = supportedLanguages[lang].httpsnippet.targets[target].install;
+
               // oxlint-disable-next-line jest/no-conditional-expect
               expect(typeof install === 'string' || typeof install === 'function').toBe(true);
             }

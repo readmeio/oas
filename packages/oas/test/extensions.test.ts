@@ -191,6 +191,7 @@ describe('#getExtension', () => {
       });
 
       const oauthOptions = oas.getExtension(extensions.OAUTH_OPTIONS);
+
       expect(oauthOptions).toStrictEqual({ usePkce: true });
     });
 
@@ -207,6 +208,7 @@ describe('#getExtension', () => {
       });
 
       const oauthOptions = oas.getExtension(extensions.OAUTH_OPTIONS);
+
       expect(oauthOptions).toStrictEqual({
         scopeSeparator: ',',
         useInsecureClientAuthentication: true,
@@ -275,6 +277,7 @@ describe('#getExtension', () => {
       };
 
       const oauthOptions = oas.getExtension(extensions.OAUTH_OPTIONS, operation);
+
       expect(oauthOptions).toStrictEqual({ usePkce: true });
     });
 
@@ -289,6 +292,7 @@ describe('#getExtension', () => {
       };
 
       const oauthOptions = oas.getExtension(extensions.OAUTH_OPTIONS, operation);
+
       expect(oauthOptions).toStrictEqual({
         scopeSeparator: ',',
         useInsecureClientAuthentication: false,

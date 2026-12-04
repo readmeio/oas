@@ -563,6 +563,7 @@ describe('.getResponseExamples()', () => {
           });
 
           const examples = operation.getResponseExamples();
+
           expect(examples.find(example => example.status === 'default')).toStrictEqual({
             status: 'default',
             mediaTypes: {

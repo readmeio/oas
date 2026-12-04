@@ -50,6 +50,7 @@ describe('OpenAPIReducer', () => {
 
     await expect(reducedPath).toBeAValidOpenAPIDefinition();
     await expect(reducedWebhook).toBeAValidOpenAPIDefinition();
+
     if (!isOpenAPI31(reducedWebhook)) {
       assert.fail('Resulting schema is not an OpenAPI 3.1 definition.');
     }
@@ -140,6 +141,7 @@ describe('OpenAPIReducer', () => {
       const reduced = OpenAPIReducer.init(petstoreRefQuirks as OpenAPIDocument)
         .byTag('store')
         .reduce();
+
       await expect(reduced).toBeAValidOpenAPIDefinition();
 
       expect(reduced.tags).toStrictEqual([{ name: 'store', description: 'Access to Petstore orders' }]);
@@ -181,6 +183,7 @@ describe('OpenAPIReducer', () => {
       const reduced = OpenAPIReducer.init(tagQuirks as OpenAPIDocument)
         .byTag('commerce')
         .reduce();
+
       await expect(reduced).toBeAValidOpenAPIDefinition();
 
       expect(reduced.tags).toStrictEqual([{ name: 'store', description: 'Access to Petstore orders' }]);
@@ -271,6 +274,7 @@ describe('OpenAPIReducer', () => {
       } as OpenAPIDocument;
 
       const reduced = OpenAPIReducer.init(spec).byOperation('/stores', 'get').reduce();
+
       await expect(reduced).toBeAValidOpenAPIDefinition();
       expect(reduced.paths?.['/pets']).toStrictEqual({
         parameters: [{ $ref: '#/components/parameters/tenant' }, { $ref: '#/components/parameters/region' }],
@@ -509,6 +513,7 @@ describe('OpenAPIReducer', () => {
       const reduced = OpenAPIReducer.init(definition).byOperation('/a', 'get').reduce();
 
       await expect(reduced).toBeAValidOpenAPIDefinition();
+
       if (!isOpenAPI31(reduced)) {
         assert.fail('Resulting schema is not an OpenAPI 3.1 definition.');
       }
@@ -604,6 +609,7 @@ describe('OpenAPIReducer', () => {
       const reduced = OpenAPIReducer.init(definition).byOperation('/pet/:id', 'get').reduce();
 
       await expect(reduced).toBeAValidOpenAPIDefinition();
+
       if (!isOpenAPI31(reduced)) {
         assert.fail('Resulting schema is not an OpenAPI 3.1 definition.');
       }
@@ -694,6 +700,7 @@ describe('OpenAPIReducer', () => {
         .reduce();
 
       await expect(reduced).toBeAValidOpenAPIDefinition();
+
       if (!isOpenAPI31(reduced)) {
         assert.fail('Resulting schema is not an OpenAPI 3.1 definition.');
       }
@@ -721,6 +728,7 @@ describe('OpenAPIReducer', () => {
         .reduce();
 
       await expect(reduced).toBeAValidOpenAPIDefinition();
+
       if (!isOpenAPI31(reduced)) {
         assert.fail('Resulting schema is not an OpenAPI 3.1 definition.');
       }
@@ -766,6 +774,7 @@ describe('OpenAPIReducer', () => {
       const reduced = OpenAPIReducer.init(parametersCommon as OpenAPIDocument)
         .byOperation('/anything/{id}', 'get')
         .reduce();
+
       await expect(reduced).toBeAValidOpenAPIDefinition();
 
       expect(reduced.paths).toStrictEqual({
@@ -797,6 +806,7 @@ describe('OpenAPIReducer', () => {
       };
 
       const reduced = OpenAPIReducer.init(spec).byOperation('/anything/{id}', 'get').reduce();
+
       await expect(reduced).toBeAValidOpenAPIDefinition();
 
       expect(reduced.paths?.['/anything/{id}']).toHaveProperty('parameters');
@@ -858,6 +868,7 @@ describe('OpenAPIReducer', () => {
         .reduce();
 
       await expect(reduced).toBeAValidOpenAPIDefinition();
+
       if (!isOpenAPI31(reduced)) {
         assert.fail('Resulting schema is not an OpenAPI 3.1 definition.');
       }
@@ -871,6 +882,7 @@ describe('OpenAPIReducer', () => {
       const reduced = OpenAPIReducer.init(definition).byPath('/pets').reduce();
 
       await expect(reduced).toBeAValidOpenAPIDefinition();
+
       if (!isOpenAPI31(reduced)) {
         assert.fail('Resulting schema is not an OpenAPI 3.1 definition.');
       }
@@ -933,6 +945,7 @@ describe('OpenAPIReducer', () => {
       const reduced = OpenAPIReducer.init(complexNesting as OpenAPIDocument)
         .byPath('/multischema/of-everything')
         .reduce();
+
       await expect(reduced).toBeAValidOpenAPIDefinition();
 
       expect(reduced.components).toStrictEqual({
@@ -952,6 +965,7 @@ describe('OpenAPIReducer', () => {
       const reduced = OpenAPIReducer.init(securityRootLevel as OpenAPIDocument)
         .byPath('/anything/apiKey')
         .reduce();
+
       await expect(reduced).toBeAValidOpenAPIDefinition();
 
       expect(reduced.components).toStrictEqual({
@@ -1002,6 +1016,7 @@ describe('OpenAPIReducer', () => {
       const reduced = OpenAPIReducer.init(uspto as OpenAPIDocument)
         .byPath('/{dataset}/{version}/records')
         .reduce();
+
       await expect(reduced).toBeAValidOpenAPIDefinition();
 
       expect(reduced.components).toBeUndefined();
@@ -1062,6 +1077,7 @@ describe('OpenAPIReducer', () => {
         .reduce();
 
       await expect(reduced).toBeAValidOpenAPIDefinition();
+
       if (!isOpenAPI31(reduced)) {
         assert.fail('Resulting schema is not an OpenAPI 3.1 definition.');
       }
@@ -1100,6 +1116,7 @@ describe('OpenAPIReducer', () => {
         .reduce();
 
       await expect(reduced).toBeAValidOpenAPIDefinition();
+
       if (!isOpenAPI31(reduced)) {
         assert.fail('Resulting schema is not an OpenAPI 3.1 definition.');
       }
@@ -1165,6 +1182,7 @@ describe('OpenAPIReducer', () => {
       } as OpenAPIDocument;
 
       const reduced = OpenAPIReducer.init(spec).byWebhook('newOrder', 'post').reduce();
+
       await expect(reduced).toBeAValidOpenAPIDefinition();
 
       expect((reduced.webhooks as OAS31Document)?.newOrder).toHaveProperty('parameters');
@@ -1196,7 +1214,9 @@ describe('OpenAPIReducer', () => {
       } as OpenAPIDocument;
 
       const reduced = OpenAPIReducer.init(spec).byWebhook('inventoryChanged', 'post').reduce();
+
       await expect(reduced).toBeAValidOpenAPIDefinition();
+
       if (!isOpenAPI31(reduced)) {
         assert.fail('Resulting schema is not an OpenAPI 3.1 definition.');
       }
@@ -1213,6 +1233,7 @@ describe('OpenAPIReducer', () => {
         .reduce();
 
       await expect(reduced).toBeAValidOpenAPIDefinition();
+
       if (!isOpenAPI31(reduced)) {
         assert.fail('Resulting schema is not an OpenAPI 3.1 definition.');
       }
@@ -1226,6 +1247,7 @@ describe('OpenAPIReducer', () => {
       const reduced = OpenAPIReducer.init(definition).byWebhook('petEvent').reduce();
 
       await expect(reduced).toBeAValidOpenAPIDefinition();
+
       if (!isOpenAPI31(reduced)) {
         assert.fail('Resulting schema is not an OpenAPI 3.1 definition.');
       }
@@ -1286,6 +1308,7 @@ describe('OpenAPIReducer', () => {
         .reduce();
 
       await expect(reduced).toBeAValidOpenAPIDefinition();
+
       if (!isOpenAPI31(reduced)) {
         assert.fail('Resulting schema is not an OpenAPI 3.1 definition.');
       }
@@ -1307,6 +1330,7 @@ describe('OpenAPIReducer', () => {
         .reduce();
 
       await expect(reduced).toBeAValidOpenAPIDefinition();
+
       if (!isOpenAPI31(reduced)) {
         assert.fail('Resulting schema is not an OpenAPI 3.1 definition.');
       }
@@ -1329,6 +1353,7 @@ describe('OpenAPIReducer', () => {
         .reduce();
 
       await expect(reduced).toBeAValidOpenAPIDefinition();
+
       if (!isOpenAPI31(reduced)) {
         assert.fail('Resulting schema is not an OpenAPI 3.1 definition.');
       }

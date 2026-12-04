@@ -244,6 +244,7 @@ describe('before/after transformation', () => {
     const jsonSchema = operation.getResponseAsJSONSchema('200');
 
     const responseSchema = jsonSchema?.[0].schema as any;
+
     expect(responseSchema.properties.pets.items).toStrictEqual({
       $ref: '#/components/schemas/Pet',
     });
