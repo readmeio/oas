@@ -132,6 +132,19 @@ describe('parameter handling', () => {
       ]);
     });
 
+    it('encodes reserved characters in a form-urlencoded querystring and keeps an already-encoded value', async () => {
+      const spec = specFor('3.2.0', searchParameter);
+      const har = oasToHar(spec, spec.operation('/anything/documents/search', 'get'), {
+        query: { term: 'a&limit=100', limit: encodeURIComponent('already&encoded') },
+      });
+
+      await expect(har).toBeAValidHAR();
+      expect(har.log.entries[0].request.queryString).toStrictEqual([
+        { name: 'term', value: 'a%26limit%3D100' },
+        { name: 'limit', value: 'already%26encoded' },
+      ]);
+    });
+
     it('does not serialize a querystring whose media type is not form-urlencoded', async () => {
       const spec = specFor('3.2.0', {
         ...searchParameter,

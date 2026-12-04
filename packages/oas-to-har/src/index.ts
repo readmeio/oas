@@ -268,6 +268,22 @@ function appendHarValue(
 }
 
 /**
+ * Percent-encode a form-urlencoded querystring value the same way an `in: query` parameter is
+ * encoded. A value that is already encoded is left as-is.
+ */
+function encodeFormQueryValue(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(item => encodeFormQueryValue(item));
+  }
+
+  if (value !== null && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, encodeFormQueryValue(item)]));
+  }
+
+  return formatStyle(value, { name: 'query', in: 'query' });
+}
+
+/**
  * Write an OpenAPI 3.2 `querystring` parameter onto HAR `queryString`.
  *
  * The parameter name is not serialized. `application/x-www-form-urlencoded` content is read from
@@ -301,7 +317,7 @@ function appendQuerystring(
     return;
   }
 
-  appendHarValue(har.queryString, querystrings[0].name, query);
+  appendHarValue(har.queryString, querystrings[0].name, encodeFormQueryValue(query));
 }
 
 function encodeBodyForHAR(body: any) {
