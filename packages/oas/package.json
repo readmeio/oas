@@ -91,7 +91,7 @@
     "@scalar/openapi-types": "^0.9.8",
     "@types/json-schema": "^7.0.11",
     "json-schema-merge-allof": "^0.8.1",
-    "jsonpath-plus": "^10.4.0",
+    "jsonpath-plus": "^11.3.0",
     "jsonpointer": "^5.0.0",
     "path-to-regexp": "^8.4.2",
     "remove-undefined-objects": "^9.0.2"
