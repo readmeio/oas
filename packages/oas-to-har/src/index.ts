@@ -23,7 +23,7 @@ import removeUndefinedObjects from 'remove-undefined-objects';
 
 import configureSecurity from './lib/configure-security.js';
 import { get, set } from './lib/lodash.js';
-import { formatStyle } from './lib/style-formatting/index.js';
+import { formatFormUrlEncodedProperty, formatStyle } from './lib/style-formatting/index.js';
 import {
   getParameterContentSchema,
   getParameterContentType,
@@ -277,24 +277,16 @@ function appendHarValue(
  * Write an OpenAPI 3.2 form-urlencoded `querystring` parameter onto HAR `queryString`.
  *
  * `formData.query` holds the query object, and each of its properties becomes a query parameter
- * named after that property. The `querystring` parameter's own `name` is never serialized.
- * Properties use the form-urlencoded defaults: primitives and arrays are serialized like a
- * `style: form` query parameter (arrays repeat their key) and objects are JSON-encoded.
- *
- * @see {@link https://spec.openapis.org/oas/v3.2.0.html#encoding-the-x-www-form-urlencoded-media-type}
+ * named after that property (see `formatFormUrlEncodedProperty`). The `querystring` parameter's
+ * own `name` is never serialized.
  */
-function appendFormQuerystring(har: Request, query: unknown) {
+function appendFormQuerystring(har: Request, query: DataForHAR['query']) {
   if (!query || typeof query !== 'object' || Array.isArray(query)) {
     return;
   }
 
   Object.entries(query).forEach(([name, value]) => {
-    const isObject = value !== null && typeof value === 'object' && !Array.isArray(value);
-    const property: ParameterObject = isObject
-      ? { name, in: 'query', content: { 'application/json': {} } }
-      : { name, in: 'query', style: 'form' };
-
-    appendHarValue(har.queryString, name, formatStyle(value, property));
+    appendHarValue(har.queryString, name, formatFormUrlEncodedProperty(name, value));
   });
 }
 

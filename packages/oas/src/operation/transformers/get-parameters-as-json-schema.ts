@@ -10,7 +10,7 @@ import { getParameterContentType } from '../../lib/get-parameter-content-type.js
 import { isPrimitive } from '../../lib/helpers.js';
 import { mediaTypeSchema, resolveMediaType } from '../../lib/media-type.js';
 import { getSchemaVersionString, toJSONSchema } from '../../lib/openapi-to-json-schema.js';
-import { findFormQuerystringParameter } from '../../lib/querystring-parameter.js';
+import { allowMetadataKeys, findFormQuerystringParameter } from '../../lib/querystring-parameter.js';
 import {
   collectRefsInSchema,
   dereferenceRef,
@@ -49,81 +49,6 @@ function withDescription(schema: SchemaObject, param: ParameterObject): SchemaOb
   }
 
   return schema;
-}
-
-/**
- * Escape `value` for an ECMA-262 pattern. `-` is left alone: outside a character class it is
- * literal, and escaping it is a syntax error under the `u` flag JSON Schema validators use.
- */
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
-}
-
-/**
- * Copy of a `querystring` schema that can share one object with the other metadata groups.
- *
- * In a merged `metadata` schema every group sits in one `allOf`, so a closed query object
- * (`additionalProperties`, `unevaluatedProperties`, `propertyNames`, `maxProperties`) would also
- * reject path, header, and cookie keys. Those keywords are kept, so each `oneOf` branch still
- * describes the query keys it allows, and the other metadata keys are let through alongside them:
- *
- * - a `patternProperties` entry that matches exactly `otherKeys` keeps them out of
- *   `additionalProperties` and counts them as evaluated for `unevaluatedProperties`,
- * - `propertyNames` also accepts them, and
- * - `maxProperties` is raised by their count.
- *
- * This applies to the schema and to each `allOf`, `anyOf`, and `oneOf` branch, resolving `$ref`s
- * on the way so a closed component is reached too. Property schemas are left alone.
- */
-function allowMetadataKeys(
-  schema: SchemaObject,
-  otherKeys: string[],
-  api: OpenAPIDocument,
-  seenRefs: Set<string> = new Set<string>(),
-): SchemaObject {
-  if (!otherKeys.length || !schema || typeof schema !== 'object' || Array.isArray(schema)) {
-    return schema;
-  }
-
-  let widened: SchemaObject & Record<string, unknown>;
-  if (isRef(schema)) {
-    const { $ref, ...siblings } = schema as SchemaObject & { $ref: string };
-    const resolved = dereferenceRef(schema, api, seenRefs);
-    if (isRef(resolved)) {
-      // Circular or unresolvable: leave the pointer in place.
-      return schema;
-    }
-
-    widened = { ...cloneObject(resolved as SchemaObject), ...siblings };
-  } else {
-    widened = { ...schema };
-  }
-
-  const restrictsAdditional = widened.additionalProperties !== undefined && widened.additionalProperties !== true;
-  const restrictsUnevaluated = widened.unevaluatedProperties !== undefined && widened.unevaluatedProperties !== true;
-  if (restrictsAdditional || restrictsUnevaluated) {
-    const pattern = `^(?:${otherKeys.map(escapeRegExp).join('|')})$`;
-    widened.patternProperties = { ...widened.patternProperties, [pattern]: true };
-  }
-
-  if (widened.propertyNames !== undefined && widened.propertyNames !== true) {
-    widened.propertyNames = { anyOf: [widened.propertyNames, { enum: otherKeys }] };
-  }
-
-  if (typeof widened.maxProperties === 'number') {
-    widened.maxProperties += otherKeys.length;
-  }
-
-  for (const combinator of ['allOf', 'anyOf', 'oneOf'] as const) {
-    const branches = widened[combinator];
-    if (Array.isArray(branches)) {
-      widened[combinator] = branches.map(branch =>
-        allowMetadataKeys(branch as SchemaObject, otherKeys, api, new Set(seenRefs)),
-      );
-    }
-  }
-
-  return widened;
 }
 
 /**
@@ -287,36 +212,31 @@ export function getParametersAsJSONSchema(
    * The schema a parameter describes its value with: `schema`, or the schema of its preferred
    * `content` media type.
    */
-  function parameterSourceSchema(param: ParameterObject) {
+  function parameterSourceSchema(param: ParameterObject): SchemaObject | undefined {
     if (param.schema && typeof param.schema === 'object') {
-      return param.schema;
+      return schemaObject(cloneObject(param.schema));
     }
 
     const contentType = param.content ? getParameterContentType(Object.keys(param.content)) : undefined;
     const mediaType = contentType ? resolveMediaType(param.content?.[contentType], operation.api) : undefined;
     const schema = mediaType && mediaTypeSchema(mediaType);
-    return schema && typeof schema === 'object' ? schema : undefined;
+    return schema && typeof schema === 'object' ? schemaObject(cloneObject(schema)) : undefined;
   }
 
   /**
-   * JSON Schema for one parameter, or undefined if it has none. `location` is the JSON Pointer
-   * where defaults are read from.
+   * Convert a parameter's source schema (see `parameterSourceSchema`) to JSON Schema, or return
+   * undefined when there is none. `location` is the JSON Pointer where defaults are read from.
    */
   function parameterSchema(
     param: ParameterObject,
+    schema: SchemaObject | undefined,
     group: string,
     location: string,
-    prepare?: (schema: SchemaObject) => SchemaObject,
   ): SchemaObject | undefined {
-    const source = parameterSourceSchema(param);
-    if (!source) {
+    if (!schema) {
       return undefined;
     }
 
-    let schema = schemaObject(cloneObject(source));
-    if (prepare) {
-      schema = schemaObject(prepare(schema));
-    }
     if (param.example !== undefined) {
       // `example` can be present outside of the `schema` block so if it's there we should pull it
       // in so it can be handled and returned if it's valid.
@@ -347,11 +267,12 @@ export function getParametersAsJSONSchema(
    * names) are allowed through any key restriction the query object has; see `allowMetadataKeys`.
    */
   function transformQuerystring(param: ParameterObject, otherKeys: string[]): SchemaWrapper | null {
+    const source = parameterSourceSchema(param);
     const schema = parameterSchema(
       param,
+      source && opts?.mergeIntoBodyAndMetadata ? allowMetadataKeys(source, otherKeys, api) : source,
       'query',
       '',
-      opts?.mergeIntoBodyAndMetadata ? source => allowMetadataKeys(source, otherKeys, api) : undefined,
     );
 
     // As with request bodies, an empty schema isn't worth returning.
@@ -371,13 +292,18 @@ export function getParametersAsJSONSchema(
     const querystring = findFormQuerystringParameter(api, operationParams);
     const hasSecurity = operation.getSecurity().length > 0;
 
+    const parametersByType = Map.groupBy<string, ParameterObject>(
+      operationParams.filter(param => !isReservedHeaderParameter(param, hasSecurity)),
+      param => param.in,
+    );
+
     const transformed = Object.keys(types)
       .map(type => {
         if (type === 'query' && querystring) {
-          const otherKeys = operationParams
-            .filter(
-              param => param.in !== 'query' && param.in in types && !isReservedHeaderParameter(param, hasSecurity),
-            )
+          // Every other group's keys sit next to the query object's in a merged `metadata` schema.
+          const otherKeys = Object.keys(types)
+            .filter(other => other !== 'query')
+            .flatMap(other => parametersByType.get(other) ?? [])
             .map(param => param.name);
 
           return transformQuerystring(querystring, otherKeys);
@@ -385,15 +311,14 @@ export function getParametersAsJSONSchema(
 
         const required: string[] = [];
 
-        const parameters = operationParams.filter(param => {
-          return param.in === type && !isReservedHeaderParameter(param, hasSecurity);
-        });
+        const parameters = parametersByType.get(type) ?? [];
         if (parameters.length === 0) {
           return null;
         }
 
         const properties = parameters.reduce((prev: Record<string, SchemaObject>, current: ParameterObject) => {
-          prev[current.name] = withDescription(parameterSchema(current, type, `/${current.name}`) ?? {}, current);
+          const schema = parameterSchema(current, parameterSourceSchema(current), type, `/${current.name}`);
+          prev[current.name] = withDescription(schema ?? {}, current);
 
           if (current.required) {
             required.push(current.name);

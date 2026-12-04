@@ -284,3 +284,18 @@ export function formatStyle(value: unknown, parameter: ParameterObject): any {
 
   return stylizeValue(value, parameter);
 }
+
+/**
+ * Serialize one property of an OpenAPI 3.2 form-urlencoded `querystring` object with the
+ * media type's defaults: an object property is JSON-encoded, and anything else is serialized like
+ * a default (`style: form`, exploded) query parameter, so an array repeats its key.
+ *
+ * @see {@link https://spec.openapis.org/oas/v3.2.0.html#encoding-the-x-www-form-urlencoded-media-type}
+ */
+export function formatFormUrlEncodedProperty(name: string, value: unknown): any {
+  if (value !== null && typeof value === 'object' && !Array.isArray(value)) {
+    return encodeURIComponent(JSON.stringify(value));
+  }
+
+  return formatStyle(value, { name, in: 'query', style: 'form' });
+}
