@@ -18,12 +18,13 @@ import { parse as parseDataUrl } from '@readme/data-urls';
 import { HEADERS, PROXY_ENABLED } from 'oas/extensions';
 import { Operation } from 'oas/operation';
 import { isRef } from 'oas/types';
-import { dereferenceRef, findFormQuerystringParameter, jsonSchemaTypes, matchesMimeType } from 'oas/utils';
+import { dereferenceRef, findQuerystringParameter, jsonSchemaTypes, matchesMimeType } from 'oas/utils';
 import removeUndefinedObjects from 'remove-undefined-objects';
 
 import configureSecurity from './lib/configure-security.js';
 import { get, set } from './lib/lodash.js';
-import { formatFormUrlEncodedProperty, formatStyle } from './lib/style-formatting/index.js';
+import { formQuerystringParameters, nonFormQuerystring } from './lib/querystring.js';
+import { formatStyle } from './lib/style-formatting/index.js';
 import {
   getParameterContentSchema,
   getParameterContentType,
@@ -273,23 +274,6 @@ function appendHarValue(
   }
 }
 
-/**
- * Write an OpenAPI 3.2 form-urlencoded `querystring` parameter onto HAR `queryString`.
- *
- * `formData.query` holds the query object, and each of its properties becomes a query parameter
- * named after that property (see `formatFormUrlEncodedProperty`). The `querystring` parameter's
- * own `name` is never serialized.
- */
-function appendFormQuerystring(har: Request, query: DataForHAR['query']) {
-  if (!query || typeof query !== 'object' || Array.isArray(query)) {
-    return;
-  }
-
-  Object.entries(query).forEach(([name, value]) => {
-    appendHarValue(har.queryString, name, formatFormUrlEncodedProperty(name, value));
-  });
-}
-
 function encodeBodyForHAR(body: any) {
   if (isPrimitive(body)) {
     return body;
@@ -407,9 +391,17 @@ export default function oasToHar(
     return formatter(formData, parameter, 'path', false, oas.api);
   });
 
-  const querystring = findFormQuerystringParameter(oas.api, parameters);
-  if (querystring) {
-    appendFormQuerystring(har, formData.query);
+  const querystring = findQuerystringParameter(oas.api, parameters);
+  if (querystring?.form) {
+    formQuerystringParameters(querystring.parameter, formData.query, oas.api).forEach(([name, value]) => {
+      appendHarValue(har.queryString, name, value);
+    });
+  } else if (querystring) {
+    // The whole query string is one value with no name, which an empty `name` marks.
+    const value = nonFormQuerystring(querystring.parameter, querystring.contentType, formData.query, oas.api);
+    if (value !== undefined) {
+      har.queryString.push({ name: '', value });
+    }
   } else {
     parameters
       ?.filter(param => param.in === 'query')

@@ -10,7 +10,7 @@ import { getParameterContentType } from '../../lib/get-parameter-content-type.js
 import { isPrimitive } from '../../lib/helpers.js';
 import { mediaTypeSchema, resolveMediaType } from '../../lib/media-type.js';
 import { getSchemaVersionString, toJSONSchema } from '../../lib/openapi-to-json-schema.js';
-import { allowMetadataKeys, findFormQuerystringParameter } from '../../lib/querystring-parameter.js';
+import { allowMetadataKeys, findQuerystringParameter } from '../../lib/querystring-parameter.js';
 import {
   collectRefsInSchema,
   dereferenceRef,
@@ -289,24 +289,26 @@ export function getParametersAsJSONSchema(
 
   function transformParameters(): SchemaWrapper[] {
     const operationParams = operation.getParameters();
-    const querystring = findFormQuerystringParameter(api, operationParams);
+    const querystring = findQuerystringParameter(api, operationParams);
     const hasSecurity = operation.getSecurity().length > 0;
 
+    // A `querystring` that is not form-urlencoded has one value (the whole query string), so it is
+    // a single query parameter named after it. A form-urlencoded one is handled below.
     const parametersByType = Map.groupBy<string, ParameterObject>(
       operationParams.filter(param => !isReservedHeaderParameter(param, hasSecurity)),
-      param => param.in,
+      param => (querystring && !querystring.form && param === querystring.parameter ? 'query' : param.in),
     );
 
     const transformed = Object.keys(types)
       .map(type => {
-        if (type === 'query' && querystring) {
+        if (type === 'query' && querystring?.form) {
           // Every other group's keys sit next to the query object's in a merged `metadata` schema.
           const otherKeys = Object.keys(types)
             .filter(other => other !== 'query')
             .flatMap(other => parametersByType.get(other) ?? [])
             .map(param => param.name);
 
-          return transformQuerystring(querystring, otherKeys);
+          return transformQuerystring(querystring.parameter, otherKeys);
         }
 
         const required: string[] = [];
@@ -349,7 +351,15 @@ export function getParametersAsJSONSchema(
     }
 
     // If we want to merge parameters into a single metadata entry then we need to pull all
-    // available schemas under one roof.
+    // available schemas under one roof. Their components are tracked per group, so hand them to
+    // `metadata` too; otherwise a `$ref` inside a merged group points at nothing.
+    const metadataRefs = refLoggerForSchemaGroup('metadata');
+    const metadataSchemas = usedSchemasForSchemaGroup('metadata');
+    for (const { type } of transformed) {
+      refsByGroup.get(type)?.forEach(ref => metadataRefs.add(ref));
+      usedSchemasByGroup.get(type)?.forEach((schema, ref) => metadataSchemas.set(ref, schema));
+    }
+
     return [
       {
         type: 'metadata',

@@ -8,9 +8,26 @@ import matchesMimeType from './matches-mimetype.js';
 import { dereferenceRef } from './refs.js';
 
 /**
- * The OpenAPI 3.2 `querystring` parameter of a parameter list, when its content is
- * `application/x-www-form-urlencoded`. That is the only media type that serializes to separate
- * query parameters, so it is the only one that can stand in for `in: query` parameters.
+ * An OpenAPI 3.2 `querystring` parameter and how its content is serialized.
+ */
+export interface QuerystringParameter {
+  /**
+   * The media type of the parameter's `content`.
+   */
+  contentType: string;
+
+  /**
+   * Whether `contentType` is `application/x-www-form-urlencoded`. That media type serializes an
+   * object to separate `key=value` query parameters, so its properties stand in for `in: query`
+   * parameters. Any other media type serializes the whole value as one query string with no name.
+   */
+  form: boolean;
+
+  parameter: ParameterObject;
+}
+
+/**
+ * The OpenAPI 3.2 `querystring` parameter of a parameter list, when it has `content`.
  *
  * Returns undefined for OpenAPI 3.0 and 3.1, which do not define this location. A list with more
  * than one `querystring`, or with both `query` and `querystring`, is rejected by
@@ -18,21 +35,21 @@ import { dereferenceRef } from './refs.js';
  *
  * @see {@link https://spec.openapis.org/oas/v3.2.0.html#parameter-locations}
  */
-export function findFormQuerystringParameter(
+export function findQuerystringParameter(
   api: OpenAPIDocument,
   params: readonly ParameterObject[] | undefined,
-): ParameterObject | undefined {
+): QuerystringParameter | undefined {
   if (!isOpenAPI32(api)) {
     return undefined;
   }
 
-  const param = params?.find(({ in: location }) => location === 'querystring');
-  const contentType = param?.content ? getParameterContentType(Object.keys(param.content)) : undefined;
-  if (!contentType || !matchesMimeType.formUrlEncoded(contentType)) {
+  const parameter = params?.find(({ in: location }) => location === 'querystring');
+  const contentType = parameter?.content ? getParameterContentType(Object.keys(parameter.content)) : undefined;
+  if (!parameter || !contentType) {
     return undefined;
   }
 
-  return param;
+  return { parameter, contentType, form: matchesMimeType.formUrlEncoded(contentType) };
 }
 
 /**
@@ -46,20 +63,27 @@ function escapeRegExp(value: string): string {
 /**
  * Copy of a `querystring` schema that can share one object with the other metadata groups.
  *
- * In a merged `metadata` schema every group sits in one `allOf`, so a closed query object
- * (`additionalProperties`, `unevaluatedProperties`, `propertyNames`, `maxProperties`) would also
- * reject path, header, and cookie keys. Those keywords are kept, so each `oneOf` branch still
- * describes the query keys it allows, and the other metadata keys are let through alongside them:
+ * In a merged `metadata` schema every group sits in one `allOf`, so whatever the query object says
+ * about keys it does not declare also applies to path, header, and cookie keys (`otherKeys`). The
+ * query object's own rules are kept, so each `oneOf` branch still describes the query keys it
+ * allows, and `otherKeys` are carved out of them:
  *
- * - a `patternProperties` entry that matches exactly `otherKeys` keeps them out of
- *   `additionalProperties` and counts them as evaluated for `unevaluatedProperties`,
- * - `propertyNames` also accepts them, and
+ * - closed objects (`additionalProperties`, `unevaluatedProperties`) get a `patternProperties`
+ *   entry that matches exactly `otherKeys`, which keeps them out of `additionalProperties` and
+ *   counts them as evaluated for `unevaluatedProperties`,
+ * - existing `patternProperties` stop matching `otherKeys`, so their value schemas do not apply,
+ * - `dependentRequired` and `dependentSchemas` entries keyed by an `otherKeys` name that is not
+ *   also a query property are dropped,
+ * - `propertyNames` also accepts `otherKeys`, and
  * - `maxProperties` is raised by their count.
  *
  * This applies to the schema and to each `allOf`, `anyOf`, and `oneOf` branch, resolving `$ref`s
- * on the way so a closed component is reached too. Property schemas are left alone, and so are
- * `if`/`then`/`else`, `not`, and `dependentSchemas`: a key restriction inside one of those still
- * applies to the other metadata keys.
+ * on the way so a closed component is reached too. A `$ref` with sibling keywords becomes an
+ * `allOf` of the two, so neither replaces the other.
+ *
+ * Not covered: `minProperties` also counts `otherKeys`, so it is looser than written; a query
+ * property with the same name as one of `otherKeys` is the same key in the merged object; and key
+ * rules inside `if`/`then`/`else`, `not`, or property schemas are left alone.
  */
 export function allowMetadataKeys(
   schema: SchemaObject,
@@ -80,16 +104,39 @@ export function allowMetadataKeys(
       return schema;
     }
 
-    widened = { ...cloneObject(resolved as SchemaObject), ...siblings };
+    const component = { ...cloneObject(resolved as SchemaObject) };
+    widened = Object.keys(siblings).length
+      ? { ...siblings, allOf: [...(Array.isArray(siblings.allOf) ? siblings.allOf : []), component] }
+      : component;
   } else {
     widened = { ...schema };
+  }
+
+  const others = otherKeys.map(escapeRegExp).join('|');
+
+  if (widened.patternProperties) {
+    // `[\s\S]*?` keeps an unanchored pattern matching anywhere in the key, as it did before.
+    widened.patternProperties = Object.fromEntries(
+      Object.entries(widened.patternProperties).map(([pattern, value]) => [
+        `^(?!(?:${others})$)[\\s\\S]*?(?:${pattern})`,
+        value,
+      ]),
+    );
+  }
+
+  for (const keyword of ['dependentRequired', 'dependentSchemas'] as const) {
+    const dependents = widened[keyword];
+    if (dependents && typeof dependents === 'object') {
+      widened[keyword] = Object.fromEntries(
+        Object.entries(dependents).filter(([key]) => !otherKeys.includes(key) || key in (widened.properties ?? {})),
+      );
+    }
   }
 
   const restrictsAdditional = widened.additionalProperties !== undefined && widened.additionalProperties !== true;
   const restrictsUnevaluated = widened.unevaluatedProperties !== undefined && widened.unevaluatedProperties !== true;
   if (restrictsAdditional || restrictsUnevaluated) {
-    const pattern = `^(?:${otherKeys.map(escapeRegExp).join('|')})$`;
-    widened.patternProperties = { ...widened.patternProperties, [pattern]: true };
+    widened.patternProperties = { ...widened.patternProperties, [`^(?:${others})$`]: true };
   }
 
   if (widened.propertyNames !== undefined && widened.propertyNames !== true) {

@@ -3316,6 +3316,46 @@ describe('.getParametersAsJSONSchema()', () => {
         expect(validate({ id: '1', term: 'x', bogus: true })).toBe(false);
       });
 
+      it('should resolve a `$ref` query object when it is the only metadata group', () => {
+        const validate = metadataValidator(searchApi({ $ref: '#/components/schemas/Search' }));
+
+        expect(validate({ term: 'x', limit: 2 })).toBe(true);
+        expect(validate({ limit: 2 })).toBe(false);
+        expect(validate({ term: 'x', bogus: true })).toBe(false);
+      });
+
+      it("should keep the query object's `patternProperties` off path and header keys", () => {
+        const oas = searchApi({ type: 'object', patternProperties: { '^.*$': { type: 'string' } } }, [
+          { name: 'id', in: 'path', required: true, schema: { type: 'integer' } },
+          { name: 'X-Rate.Limit', in: 'header', schema: { type: 'string' } },
+        ]);
+        const validate = metadataValidator(oas);
+
+        expect(validate({ id: 5, term: 'x' })).toBe(true);
+        expect(validate({ id: 5, term: 1 })).toBe(false);
+      });
+
+      it('should drop `dependentRequired` entries keyed by a path or header key', () => {
+        const validate = metadataValidator(
+          searchApi(
+            { type: 'object', properties: { term: { type: 'string' } }, dependentRequired: { id: ['term'] } },
+            pathAndHeader,
+          ),
+        );
+
+        expect(validate({ id: '1' })).toBe(true);
+      });
+
+      it('should apply both a `$ref` and its sibling keywords', () => {
+        const validate = metadataValidator(
+          searchApi({ $ref: '#/components/schemas/Search', properties: { extra: { type: 'string' } } }, pathAndHeader),
+        );
+
+        // The component's `term` and `limit` still apply alongside the sibling `properties`.
+        expect(validate({ id: '1', term: 'x', limit: 2 })).toBe(true);
+        expect(validate({ id: '1', term: 'x', limit: 'two' })).toBe(false);
+      });
+
       it('should leave the query schema as written when it is the only metadata group', async () => {
         const oas = searchApi({
           oneOf: [
@@ -3344,6 +3384,26 @@ describe('.getParametersAsJSONSchema()', () => {
         expect(validate({ term: 'x', id: '1' })).toBe(false);
         await expect(merged?.map(group => group.schema)).toBeValidJSONSchemas();
       });
+    });
+
+    it('includes the components a merged `metadata` schema references', () => {
+      const oas = initQuerystringApi(
+        '3.1.0',
+        {
+          get: {
+            parameters: [
+              { name: 'limit', in: 'query', schema: { $ref: '#/components/schemas/Limit' } },
+              { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+            ],
+          },
+        },
+        { components: { schemas: { Limit: { type: 'integer' } } } },
+      );
+
+      const validate = metadataValidator(oas);
+
+      expect(validate({ id: '1', limit: 2 })).toBe(true);
+      expect(validate({ id: '1', limit: 'two' })).toBe(false);
     });
 
     it('lets an operation `querystring` replace the path item parameter of the same name', () => {
@@ -3382,21 +3442,43 @@ describe('.getParametersAsJSONSchema()', () => {
       }
     });
 
-    it('ignores a `querystring` whose media type is not form-urlencoded', () => {
+    it('treats a `querystring` that is not form-urlencoded as one query parameter named after it', async () => {
       const oas = initQuerystringApi('3.2.0', {
         get: {
           parameters: [
             {
               ...formQuerystring,
+              required: true,
               content: {
                 'application/json': formQuerystring.content?.['application/x-www-form-urlencoded'] as MediaTypeObject,
               },
             },
+            { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
           ],
         },
       });
 
-      expect(oas.operation('/search', 'get').getParametersAsJSONSchema()).toStrictEqual([]);
+      const schemas = oas.operation('/search', 'get').getParametersAsJSONSchema();
+      const query = schemas?.find(group => group.type === 'query');
+
+      expect(schemas?.map(group => group.type)).toStrictEqual(['path', 'query']);
+      expect(query?.schema.required).toStrictEqual(['search']);
+      expect(query?.schema.properties?.search).toStrictEqual({
+        type: 'object',
+        required: ['term'],
+        properties: { term: { type: 'string' }, limit: { type: 'integer' } },
+        description: 'The entire query string, described as a single object.',
+      });
+
+      const merged = oas.operation('/search', 'get').getParametersAsJSONSchema({ mergeIntoBodyAndMetadata: true });
+      const validate = metadataValidator(oas);
+
+      expect(
+        (merged?.[0].schema.allOf as SchemaObject[]).map(entry => Object.keys(entry.properties ?? {})),
+      ).toStrictEqual([['id'], ['search']]);
+      expect(validate({ id: '1', search: { term: 'x' } })).toBe(true);
+      expect(validate({ id: '1' })).toBe(false);
+      await expect(schemas?.map(group => group.schema)).toBeValidJSONSchemas();
     });
 
     it('returns no query group for a `querystring` without a content schema', () => {
