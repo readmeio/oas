@@ -515,6 +515,7 @@ formData.append('filename', await new Response(fs.createReadStream('owlbert-shru
 
             if ('install' in supportedLanguages[lang].httpsnippet.targets[target]) {
               const install = supportedLanguages[lang].httpsnippet.targets[target].install;
+
               // oxlint-disable-next-line jest/no-conditional-expect
               expect(typeof install === 'string' || typeof install === 'function').toBe(true);
             }
@@ -595,5 +596,44 @@ formData.append('filename', await new Response(fs.createReadStream('owlbert-shru
         });
       }).toThrow(/is not supported/);
     });
+  });
+});
+
+function querystringSpec(content: Record<string, unknown>) {
+  return Oas.init({
+    openapi: '3.2.0',
+    info: { title: 'querystring', version: '1.0.0' },
+    servers: [{ url: 'https://example.com' }],
+    paths: {
+      '/search': { get: { parameters: [{ name: 'search', in: 'querystring', content }] } },
+    },
+  });
+}
+
+describe('OpenAPI 3.2 `querystring` parameters', () => {
+  it('should write each property of a form-urlencoded query object into the URL', () => {
+    const spec = querystringSpec({
+      'application/x-www-form-urlencoded': {
+        schema: { type: 'object', properties: { term: { type: 'string' }, tags: { type: 'array' } } },
+      },
+    });
+
+    const { code } = oasToSnippet(
+      spec,
+      spec.operation('/search', 'get'),
+      { query: { term: 'a b&c', tags: ['x', 'y'] } },
+      {},
+      'node',
+    );
+
+    expect(code).toContain("const url = 'https://example.com/search?term=a%20b%26c&tags=x&tags=y';");
+  });
+
+  it('should leave out a query string with no name until `@readme/httpsnippet` can write one', () => {
+    const spec = querystringSpec({ 'application/json': { schema: { type: 'object' } } });
+
+    const { code } = oasToSnippet(spec, spec.operation('/search', 'get'), { query: { search: { a: 1 } } }, {}, 'node');
+
+    expect(code).toContain("const url = 'https://example.com/search';");
   });
 });

@@ -404,6 +404,7 @@ describe('orphaned `$id` keywords', () => {
       const schema = { components: { schemas: { Pets: { type: 'array', $id: 'search.json', items: {} } } } };
 
       stripOrphanedIds(schema);
+
       expect(schema.components.schemas.Pets).not.toHaveProperty('$id');
     });
 
@@ -421,6 +422,7 @@ describe('orphaned `$id` keywords', () => {
       };
 
       stripOrphanedIds(schema);
+
       expect(schema.components.schemas.Pet).not.toHaveProperty('$id');
     });
 
@@ -438,6 +440,7 @@ describe('orphaned `$id` keywords', () => {
       };
 
       stripOrphanedIds(schema);
+
       expect(schema.components.schemas.Pet).not.toHaveProperty('$id');
     });
 
@@ -455,6 +458,7 @@ describe('orphaned `$id` keywords', () => {
       };
 
       stripOrphanedIds(schema);
+
       expect(schema.components.schemas.Outer.properties.inner).toHaveProperty('$id', 'inner.json');
     });
 
@@ -469,6 +473,7 @@ describe('orphaned `$id` keywords', () => {
       };
 
       stripOrphanedIds(schema);
+
       expect(schema.components.schemas.Address).toHaveProperty('$id', 'https://ex.com/address.json');
     });
 
@@ -484,6 +489,7 @@ describe('orphaned `$id` keywords', () => {
       };
 
       stripOrphanedIds(schema);
+
       expect(schema.components.schemas.Address).toHaveProperty('$id');
       expect(schema.components.schemas.Pets).not.toHaveProperty('$id');
     });
@@ -492,6 +498,7 @@ describe('orphaned `$id` keywords', () => {
       const schema = { $id: 'https://acme.com/my-api', openapi: '3.1.0', paths: {} };
 
       stripOrphanedIds(schema);
+
       expect(schema).toHaveProperty('$id', 'https://acme.com/my-api');
     });
 
@@ -505,6 +512,7 @@ describe('orphaned `$id` keywords', () => {
       };
 
       stripOrphanedIds(schema);
+
       expect(schema.components.schemas.Foo).toHaveProperty('$id', 'schemas/foo.json');
     });
 
@@ -524,6 +532,7 @@ describe('orphaned `$id` keywords', () => {
       };
 
       stripOrphanedIds(schema);
+
       expect(schema.components.schemas.Outer).not.toHaveProperty('$id');
       expect(schema.components.schemas.Outer.properties.inner).toHaveProperty('$id', 'https://ex.com/inner.json');
     });
@@ -543,6 +552,7 @@ describe('orphaned `$id` keywords', () => {
       };
 
       stripOrphanedIds(schema);
+
       expect(schema.components.schemas.Outer).toHaveProperty('$id', 'schemas/outer.json');
     });
 
@@ -560,6 +570,7 @@ describe('orphaned `$id` keywords', () => {
       };
 
       stripOrphanedIds(schema);
+
       expect(schema.components.schemas.Outer).not.toHaveProperty('$id');
       expect(schema.components.schemas.Outer.properties.inner).not.toHaveProperty('$id');
     });
@@ -578,6 +589,7 @@ describe('orphaned `$id` keywords', () => {
       };
 
       stripOrphanedIds(schema);
+
       expect(schema.components.schemas.Foo).not.toHaveProperty('$id');
     });
 
@@ -596,6 +608,7 @@ describe('orphaned `$id` keywords', () => {
       };
 
       stripOrphanedIds(schema);
+
       expect(schema.components.schemas.Outer).toHaveProperty('$id', 'outer.json');
     });
 
@@ -614,6 +627,7 @@ describe('orphaned `$id` keywords', () => {
       };
 
       stripOrphanedIds(schema);
+
       expect(schema.components.schemas.Outer).toHaveProperty('$id', 'outer.json');
     });
 
@@ -632,6 +646,7 @@ describe('orphaned `$id` keywords', () => {
       };
 
       stripOrphanedIds(schema);
+
       expect(schema.components.schemas.Outer).toHaveProperty('$id', 'outer.json');
     });
 
@@ -649,6 +664,7 @@ describe('orphaned `$id` keywords', () => {
       };
 
       stripOrphanedIds(schema);
+
       expect(schema.components.schemas.Node).toHaveProperty('$id', 'node.json');
     });
 
@@ -656,6 +672,7 @@ describe('orphaned `$id` keywords', () => {
       const schema = { components: { schemas: { Thing: { properties: { $id: { type: 'string' } } } } } };
 
       stripOrphanedIds(schema);
+
       expect(schema.components.schemas.Thing.properties).toHaveProperty('$id');
     });
 
@@ -663,6 +680,7 @@ describe('orphaned `$id` keywords', () => {
       const schema = { components: { schemas: { Thing: { type: 'object', example: { $id: 'keep-me' } } } } };
 
       stripOrphanedIds(schema);
+
       expect(schema.components.schemas.Thing.example).toStrictEqual({ $id: 'keep-me' });
     });
   });

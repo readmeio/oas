@@ -346,6 +346,7 @@ describe('.getResponseAsJSONSchema()', () => {
       const operation = responses.operation('/multiple-responses-with-json-compatible-and-wildcard', 'get');
 
       const schemas = operation.getResponseAsJSONSchema('200', { contentType: '*/*' });
+
       expect(schemas).toStrictEqual([
         {
           label: 'Response body',
@@ -365,6 +366,7 @@ describe('.getResponseAsJSONSchema()', () => {
       const operation = responses.operation('/vendored-xml-content-type-suffix', 'get');
 
       const schemas = operation.getResponseAsJSONSchema('200', { contentType: 'text/plain+xml' });
+
       expect(schemas).toStrictEqual([
         {
           label: 'Response body',
@@ -1363,6 +1365,7 @@ describe('.getResponseAsJSONSchema()', () => {
         expect(schemas?.[0].type).toBe('object');
 
         const resolved = (schemas?.[0].schema as any)?.components?.schemas?.ItemResponse;
+
         expect(resolved).toBeDefined();
         expect(resolved.type).toBe('object');
 
@@ -1429,6 +1432,7 @@ describe('.getResponseAsJSONSchema()', () => {
       const operation = spec.operation('/pets', 'get');
 
       const schemas = operation.getResponseAsJSONSchema('200');
+
       expect(schemas).toHaveLength(1);
 
       expect(schemas?.[0].schema?.properties?.pets).toStrictEqual({
@@ -1512,6 +1516,7 @@ describe('.getResponseAsJSONSchema()', () => {
       const operation = spec.operation('/pets', 'get');
 
       const schemas = operation.getResponseAsJSONSchema('200');
+
       expect(schemas).toMatchSnapshot();
       await expect(schemas?.map(s => s.schema)).toBeValidJSONSchemas();
     });

@@ -10,9 +10,12 @@ export default {
   },
 
   json: (contentType: string): boolean => {
-    return matchesMediaType(
-      ['application/json', 'application/x-json', 'text/json', 'text/x-json', '+json'],
-      contentType,
+    // Compare the media type without its parameters (`; charset=utf-8`) so a type that only starts
+    // like a JSON one, such as `application/jsonpath` or `application/json-seq`, does not match.
+    const essence = contentType.split(';')[0].trim().toLowerCase();
+    return (
+      ['application/json', 'application/x-json', 'text/json', 'text/x-json'].includes(essence) ||
+      essence.endsWith('+json')
     );
   },
 

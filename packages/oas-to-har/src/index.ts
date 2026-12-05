@@ -18,11 +18,12 @@ import { parse as parseDataUrl } from '@readme/data-urls';
 import { HEADERS, PROXY_ENABLED } from 'oas/extensions';
 import { Operation } from 'oas/operation';
 import { isRef } from 'oas/types';
-import { dereferenceRef, jsonSchemaTypes, matchesMimeType } from 'oas/utils';
+import { dereferenceRef, findQuerystringParameter, jsonSchemaTypes, matchesMimeType } from 'oas/utils';
 import removeUndefinedObjects from 'remove-undefined-objects';
 
 import configureSecurity from './lib/configure-security.js';
 import { get, set } from './lib/lodash.js';
+import { formQuerystringParameters, nonFormQuerystring } from './lib/querystring.js';
 import { formatStyle } from './lib/style-formatting/index.js';
 import {
   getParameterContentSchema,
@@ -390,12 +391,23 @@ export default function oasToHar(
     return formatter(formData, parameter, 'path', false, oas.api);
   });
 
-  const queryStrings = parameters?.filter(param => param.in === 'query');
-  if (queryStrings?.length) {
-    queryStrings.forEach(queryString => {
-      const value = formatter(formData, queryString, 'query', true, oas.api);
-      appendHarValue(har.queryString, queryString.name, value);
+  const querystring = findQuerystringParameter(oas.api, parameters);
+  if (querystring?.form) {
+    formQuerystringParameters(querystring.parameter, formData.query, oas.api).forEach(([name, value]) => {
+      appendHarValue(har.queryString, name, value);
     });
+  } else if (querystring) {
+    // The whole query string is one value with no name, which an empty `name` marks.
+    const value = nonFormQuerystring(querystring.parameter, querystring.contentType, formData.query, oas.api);
+    if (value !== undefined) {
+      har.queryString.push({ name: '', value });
+    }
+  } else {
+    parameters
+      ?.filter(param => param.in === 'query')
+      .forEach(param => {
+        appendHarValue(har.queryString, param.name, formatter(formData, param, 'query', true, oas.api));
+      });
   }
 
   // Do we have any `cookie` parameters on the operation?

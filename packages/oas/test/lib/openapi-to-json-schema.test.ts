@@ -492,7 +492,9 @@ describe('toJSONSchema()', () => {
         });
 
         expect(usedSchemas.has('#/components/schemas/Pet')).toBe(true);
+
         const cached = usedSchemas.get('#/components/schemas/Pet');
+
         expect(cached).toHaveProperty('type', 'object');
       });
 
@@ -1729,6 +1731,7 @@ describe('toJSONSchema()', () => {
         expect(schema).toHaveProperty('components');
 
         const petSchema = schema?.components?.schemas?.Pet;
+
         expect((petSchema?.properties?.id as SchemaObject).examples).toStrictEqual([25]);
 
         // Not `buster` because `doggie` is set directly alongside `name` in the definition.

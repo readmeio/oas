@@ -1,6 +1,8 @@
 import type {
   ExampleObject,
+  MediaTypeObject,
   OperationObject,
+  ParameterObject,
   ReferenceObject,
   RequestBodyObject,
   SchemaObject,
@@ -10,6 +12,8 @@ import parametersCommonSpec from '@readme/oas-examples/3.0/json/parameters-commo
 import petstoreSpec from '@readme/oas-examples/3.0/json/petstore.json' with { type: 'json' };
 import petstore_31Spec from '@readme/oas-examples/3.1/json/petstore.json' with { type: 'json' };
 import schemaTypesSpec from '@readme/oas-examples/3.1/json/schema-types.json' with { type: 'json' };
+import openapi32FeaturesSpec from '@readme/oas-examples/3.2/json/openapi32-features.json' with { type: 'json' };
+import Ajv2020 from 'ajv/dist/2020.js';
 import { toBeValidJSONSchemas } from 'jest-expect-jsonschema';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
@@ -45,6 +49,39 @@ import readOnlyWriteOnlySpec from '../../__datasets__/readonly-writeonly.json' w
 import refDeeplyNestedPathPointer from '../../__datasets__/ref-deeply-nested-path-pointer.json' with { type: 'json' };
 import refEndpointToEndpoint from '../../__datasets__/ref-endpoint-to-endpoint.json' with { type: 'json' };
 import { createOasForOperation } from '../../__fixtures__/create-oas.js';
+
+function initQuerystringApi(openapi: string, pathItem: Record<string, unknown>, rest: Record<string, unknown> = {}) {
+  return Oas.init({
+    openapi,
+    info: { title: 'querystring', version: '1.0.0' },
+    paths: { '/search': pathItem },
+    ...rest,
+  });
+}
+
+/**
+ * ajv does not know the `#`-suffixed 2020-12 dialect URI these schemas carry, and the compiled
+ * draft is already fixed by the validator class.
+ */
+function withoutSchemaDialect(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withoutSchemaDialect);
+  if (!value || typeof value !== 'object') return value;
+
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(([key]) => key !== '$schema')
+      .map(([key, entry]) => [key, withoutSchemaDialect(entry)]),
+  );
+}
+
+/**
+ * ajv validator for the merged `metadata` schema of `GET /search`.
+ */
+function metadataValidator(oas: Oas) {
+  const schemas = oas.operation('/search', 'get').getParametersAsJSONSchema({ mergeIntoBodyAndMetadata: true });
+  const ajv = new Ajv2020({ strict: false });
+  return ajv.compile(withoutSchemaDialect(schemas?.[0].schema) as object);
+}
 
 // oxlint-disable-next-line vitest/require-hook
 expect.extend({ toBeValidJSONSchemas });
@@ -661,6 +698,7 @@ describe('.getParametersAsJSONSchema()', () => {
       });
 
       const schemas = oas.operation('/', 'get').getParametersAsJSONSchema();
+
       expect(schemas).toHaveLength(0);
     });
 
@@ -677,6 +715,7 @@ describe('.getParametersAsJSONSchema()', () => {
       });
 
       const schemas = oas.operation('/', 'get').getParametersAsJSONSchema();
+
       expect(schemas).toHaveLength(0);
     });
 
@@ -1091,6 +1130,7 @@ describe('.getParametersAsJSONSchema()', () => {
       };
 
       const responseSchemas = operation.getResponseAsJSONSchema('200');
+
       expect(responseSchemas?.[0].schema).toStrictEqual({
         $schema: 'https://json-schema.org/draft/2020-12/schema#',
         ...expectedResponseSchema,
@@ -1361,6 +1401,7 @@ describe('.getParametersAsJSONSchema()', () => {
       });
 
       const schemas = oas.operation('/', 'get').getParametersAsJSONSchema();
+
       expect(schemas).toStrictEqual([
         {
           label: 'Headers',
@@ -2117,6 +2158,7 @@ describe('.getParametersAsJSONSchema()', () => {
         });
 
         const schemas = oas.operation('/', 'get').getParametersAsJSONSchema();
+
         expect(schemas).toMatchSnapshot();
         await expect(schemas?.map(s => s.schema)).toBeValidJSONSchemas();
       });
@@ -2357,6 +2399,7 @@ describe('.getParametersAsJSONSchema()', () => {
         const typeE = (event?.oneOf as Record<string, unknown>[])?.[4];
         const typeDMetadata = (typeD?.properties as Record<string, unknown>)?.metadata as Record<string, unknown>;
         const typeEMetadata = (typeE?.properties as Record<string, unknown>)?.metadata as Record<string, unknown>;
+
         expect(typeEMetadata).not.toHaveProperty('$ref');
         expect(typeEMetadata).toStrictEqual(typeDMetadata);
 
@@ -2427,6 +2470,7 @@ describe('.getParametersAsJSONSchema()', () => {
 
         it('keeps metadata while dropping validation siblings on the same property', () => {
           const mixed = props.mixedKeepsMetadataDropsValidation;
+
           expect(mixed).toMatchObject({ description: 'Mixed kept', 'x-keep': 'yes', type: 'object' });
           expect(mixed).not.toHaveProperty('enum');
           expect(mixed).toHaveProperty('properties.id');
@@ -2556,6 +2600,7 @@ describe('.getParametersAsJSONSchema()', () => {
           for (let i = 0; i < DEPTH - 1; i += 1) {
             cursor = (cursor.properties as Record<string, Record<string, unknown>> | undefined)?.lvl ?? {};
           }
+
           expect(cursor.properties).toHaveProperty('fromA');
           expect(cursor.properties).toHaveProperty('fromB');
 
@@ -2669,6 +2714,7 @@ describe('.getParametersAsJSONSchema()', () => {
         operation.getParametersAsJSONSchema({ hideReadOnlyProperties: true });
 
         const parameter = operation.getParameters().find(param => param.name === 'filter');
+
         expect(parameter?.schema).toMatchObject({
           properties: {
             id: { type: 'string', readOnly: true },
@@ -2681,6 +2727,7 @@ describe('.getParametersAsJSONSchema()', () => {
         const operation = readOnlyWriteOnly.operation('/readOnly', 'post');
 
         const schemas = operation.getParametersAsJSONSchema({ hideReadOnlyProperties: true });
+
         expect(schemas?.[0].schema).toStrictEqual({
           $schema: 'https://json-schema.org/draft/2020-12/schema#',
           $ref: '#/components/schemas/readOnly',
@@ -2698,6 +2745,7 @@ describe('.getParametersAsJSONSchema()', () => {
         const operation = readOnlyWriteOnly.operation('/readOnly', 'put');
 
         const schemas = operation.getParametersAsJSONSchema({ hideReadOnlyProperties: true });
+
         expect(schemas).toStrictEqual([
           {
             type: 'body',
@@ -2819,6 +2867,7 @@ describe('.getParametersAsJSONSchema()', () => {
         const operation = readOnlyWriteOnly.operation('/writeOnly', 'post');
 
         const schemas = operation.getParametersAsJSONSchema({ hideWriteOnlyProperties: true });
+
         expect(schemas?.[0].schema).toStrictEqual({
           $schema: 'https://json-schema.org/draft/2020-12/schema#',
           $ref: '#/components/schemas/writeOnly',
@@ -2836,6 +2885,7 @@ describe('.getParametersAsJSONSchema()', () => {
         const operation = readOnlyWriteOnly.operation('/writeOnly', 'put');
 
         const schemas = operation.getParametersAsJSONSchema({ hideWriteOnlyProperties: true });
+
         expect(schemas).toStrictEqual([
           {
             type: 'body',
@@ -2889,9 +2939,11 @@ describe('.getParametersAsJSONSchema()', () => {
 
         const schemas = operation.getParametersAsJSONSchema();
         const bodySchema = schemas?.find(s => s.type === 'body');
+
         expect(bodySchema).toBeDefined();
 
         const schema = bodySchema?.schema as SchemaObject;
+
         expect(schema.oneOf).toBeDefined();
         expect(Array.isArray(schema.oneOf)).toBe(true);
         expect(schema.oneOf).toHaveLength(2);
@@ -2969,9 +3021,11 @@ describe('.getParametersAsJSONSchema()', () => {
 
         const schemas = operation.getParametersAsJSONSchema();
         const bodySchema = schemas?.find(s => s.type === 'body');
+
         expect(bodySchema).toBeDefined();
 
         const schema = bodySchema?.schema as SchemaObject;
+
         expect(schema.oneOf).toBeDefined();
         expect(Array.isArray(schema.oneOf)).toBe(true);
         expect(schema.oneOf).toHaveLength(2);
@@ -3096,6 +3150,350 @@ describe('.getParametersAsJSONSchema()', () => {
 
         await expect(schemas?.map(s => s.schema)).toBeValidJSONSchemas();
       });
+    });
+  });
+
+  describe('OpenAPI 3.2 `querystring`', () => {
+    const formQuerystring: ParameterObject = {
+      name: 'search',
+      in: 'querystring',
+      description: 'The entire query string, described as a single object.',
+      content: {
+        'application/x-www-form-urlencoded': {
+          schema: {
+            type: 'object',
+            required: ['term'],
+            properties: {
+              term: { type: 'string' },
+              limit: { type: 'integer' },
+            },
+          },
+        },
+      },
+    };
+
+    it('uses the `searchDocuments` content schema as the query object', async () => {
+      const oas = Oas.init(structuredClone(openapi32FeaturesSpec));
+      const schemas = oas.operation('/anything/documents/search', 'get').getParametersAsJSONSchema();
+      const query = schemas?.find(schema => schema.type === 'query');
+
+      expect(schemas?.map(schema => schema.type)).toStrictEqual(['query']);
+      expect(query).toMatchObject({
+        type: 'query',
+        label: 'Query Params',
+        schema: {
+          $schema: 'https://json-schema.org/draft/2020-12/schema#',
+          type: 'object',
+          description: 'The entire query string, described as a single object.',
+          properties: {
+            term: { type: 'string' },
+            limit: { type: 'integer' },
+          },
+        },
+      });
+      expect(Object.keys(query?.schema.properties ?? {})).toStrictEqual(['term', 'limit']);
+      await expect(schemas?.map(schema => schema.schema)).toBeValidJSONSchemas();
+    });
+
+    it('keeps `required` on the query object', async () => {
+      const oas = initQuerystringApi('3.2.0', { get: { parameters: [formQuerystring] } });
+      const schemas = oas.operation('/search', 'get').getParametersAsJSONSchema();
+
+      expect(schemas?.[0].schema.required).toStrictEqual(['term']);
+      expect(Object.keys(schemas?.[0].schema.properties ?? {})).toStrictEqual(['term', 'limit']);
+      await expect(schemas?.map(schema => schema.schema)).toBeValidJSONSchemas();
+    });
+
+    it('merges the query object into metadata with path, header, and cookie', async () => {
+      const oas = initQuerystringApi('3.2.0', {
+        parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+        get: {
+          parameters: [
+            formQuerystring,
+            { name: 'session', in: 'cookie', schema: { type: 'string' } },
+            { name: 'X-Trace', in: 'header', schema: { type: 'string' } },
+          ],
+        },
+      });
+
+      const separate = oas.operation('/search', 'get').getParametersAsJSONSchema();
+
+      expect(separate?.map(schema => schema.type)).toStrictEqual(['path', 'query', 'cookie', 'header']);
+
+      const schemas = oas.operation('/search', 'get').getParametersAsJSONSchema({
+        mergeIntoBodyAndMetadata: true,
+      });
+
+      expect(schemas?.map(schema => schema.type)).toStrictEqual(['metadata']);
+
+      const entries = schemas?.[0].schema.allOf as { properties?: Record<string, unknown> }[];
+
+      expect(entries).toHaveLength(4);
+      expect(entries[0].properties).toHaveProperty('id');
+      expect(Object.keys(entries[1].properties ?? {})).toStrictEqual(['term', 'limit']);
+      expect(entries[2].properties).toHaveProperty('session');
+      expect(entries[3].properties).toHaveProperty('X-Trace');
+      await expect(schemas?.map(schema => schema.schema)).toBeValidJSONSchemas();
+    });
+
+    describe('closed `querystring` schemas in metadata', () => {
+      const closedSearch = {
+        type: 'object',
+        required: ['term'],
+        properties: { term: { type: 'string' }, limit: { type: 'integer' } },
+        additionalProperties: false,
+      };
+
+      function searchApi(schema: Record<string, unknown>, others: ParameterObject[] = []) {
+        return initQuerystringApi(
+          '3.2.0',
+          {
+            get: {
+              parameters: [
+                { name: 'search', in: 'querystring', content: { 'application/x-www-form-urlencoded': { schema } } },
+                ...others,
+              ],
+            },
+          },
+          { components: { schemas: { Search: closedSearch } } },
+        );
+      }
+
+      const pathAndHeader: ParameterObject[] = [
+        { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+        { name: 'X-Rate.Limit', in: 'header', schema: { type: 'string' } },
+      ];
+
+      it.each([
+        ['an inline schema', closedSearch],
+        ['a `$ref` to a component', { $ref: '#/components/schemas/Search' }],
+      ])('should accept path and header keys next to %s and still reject unknown keys', (_label, schema) => {
+        const validate = metadataValidator(searchApi(schema, pathAndHeader));
+
+        expect(validate({ id: '1', 'X-Rate.Limit': 'a', term: 'x', limit: 2 })).toBe(true);
+        expect(validate({ term: 'x' })).toBe(false);
+        expect(validate({ id: '1', term: 'x', bogus: true })).toBe(false);
+        // `.` in the header name is matched literally.
+        expect(validate({ id: '1', term: 'x', 'X-RateZLimit': 'a' })).toBe(false);
+      });
+
+      it('should keep closed `oneOf` branches distinct', () => {
+        const oas = searchApi(
+          {
+            oneOf: [
+              {
+                type: 'object',
+                required: ['term'],
+                properties: { term: { type: 'string' } },
+                additionalProperties: false,
+              },
+              { $ref: '#/components/schemas/Search' },
+            ],
+          },
+          pathAndHeader,
+        );
+        const validate = metadataValidator(oas);
+
+        // Only the second branch allows `limit`, so exactly one branch matches.
+        expect(validate({ id: '1', term: 'x', limit: 2 })).toBe(true);
+        expect(validate({ id: '1', term: 'x', limit: 2, bogus: true })).toBe(false);
+      });
+
+      it('should let other metadata keys through `propertyNames`, `unevaluatedProperties`, and `maxProperties`', () => {
+        const oas = searchApi(
+          {
+            type: 'object',
+            properties: { term: { type: 'string' }, limit: { type: 'integer' } },
+            unevaluatedProperties: false,
+            propertyNames: { enum: ['term', 'limit'] },
+            maxProperties: 2,
+          },
+          pathAndHeader,
+        );
+        const validate = metadataValidator(oas);
+
+        expect(validate({ id: '1', 'X-Rate.Limit': 'a', term: 'x', limit: 2 })).toBe(true);
+        expect(validate({ id: '1', term: 'x', bogus: true })).toBe(false);
+      });
+
+      it('should resolve a `$ref` query object when it is the only metadata group', () => {
+        const validate = metadataValidator(searchApi({ $ref: '#/components/schemas/Search' }));
+
+        expect(validate({ term: 'x', limit: 2 })).toBe(true);
+        expect(validate({ limit: 2 })).toBe(false);
+        expect(validate({ term: 'x', bogus: true })).toBe(false);
+      });
+
+      it("should keep the query object's `patternProperties` off path and header keys", () => {
+        const oas = searchApi({ type: 'object', patternProperties: { '^.*$': { type: 'string' } } }, [
+          { name: 'id', in: 'path', required: true, schema: { type: 'integer' } },
+          { name: 'X-Rate.Limit', in: 'header', schema: { type: 'string' } },
+        ]);
+        const validate = metadataValidator(oas);
+
+        expect(validate({ id: 5, term: 'x' })).toBe(true);
+        expect(validate({ id: 5, term: 1 })).toBe(false);
+      });
+
+      it('should drop `dependentRequired` entries keyed by a path or header key', () => {
+        const validate = metadataValidator(
+          searchApi(
+            { type: 'object', properties: { term: { type: 'string' } }, dependentRequired: { id: ['term'] } },
+            pathAndHeader,
+          ),
+        );
+
+        expect(validate({ id: '1' })).toBe(true);
+      });
+
+      it('should apply both a `$ref` and its sibling keywords', () => {
+        const validate = metadataValidator(
+          searchApi({ $ref: '#/components/schemas/Search', properties: { extra: { type: 'string' } } }, pathAndHeader),
+        );
+
+        // The component's `term` and `limit` still apply alongside the sibling `properties`.
+        expect(validate({ id: '1', term: 'x', limit: 2 })).toBe(true);
+        expect(validate({ id: '1', term: 'x', limit: 'two' })).toBe(false);
+      });
+
+      it('should leave the query schema as written when it is the only metadata group', async () => {
+        const oas = searchApi({
+          oneOf: [
+            {
+              type: 'object',
+              required: ['term'],
+              properties: { term: { type: 'string' } },
+              additionalProperties: false,
+            },
+            {
+              type: 'object',
+              required: ['term'],
+              properties: { term: { type: 'string' }, limit: { type: 'integer' } },
+              additionalProperties: false,
+            },
+          ],
+        });
+        const separate = oas.operation('/search', 'get').getParametersAsJSONSchema();
+        const merged = oas.operation('/search', 'get').getParametersAsJSONSchema({ mergeIntoBodyAndMetadata: true });
+
+        expect((merged?.[0].schema.allOf as SchemaObject[])[0]).toStrictEqual(separate?.[0].schema);
+
+        const validate = metadataValidator(oas);
+
+        expect(validate({ term: 'x', limit: 2 })).toBe(true);
+        expect(validate({ term: 'x', id: '1' })).toBe(false);
+        await expect(merged?.map(group => group.schema)).toBeValidJSONSchemas();
+      });
+    });
+
+    it('includes the components a merged `metadata` schema references', () => {
+      const oas = initQuerystringApi(
+        '3.1.0',
+        {
+          get: {
+            parameters: [
+              { name: 'limit', in: 'query', schema: { $ref: '#/components/schemas/Limit' } },
+              { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+            ],
+          },
+        },
+        { components: { schemas: { Limit: { type: 'integer' } } } },
+      );
+
+      const validate = metadataValidator(oas);
+
+      expect(validate({ id: '1', limit: 2 })).toBe(true);
+      expect(validate({ id: '1', limit: 'two' })).toBe(false);
+    });
+
+    it('lets an operation `querystring` replace the path item parameter of the same name', () => {
+      const oas = initQuerystringApi('3.2.0', {
+        parameters: [
+          {
+            name: 'q',
+            in: 'querystring',
+            content: {
+              'application/json': {
+                schema: { type: 'object', properties: { fromPath: { type: 'string' } } },
+              },
+            },
+          },
+        ],
+        get: { parameters: [{ ...formQuerystring, name: 'q' }] },
+      });
+
+      const schemas = oas.operation('/search', 'get').getParametersAsJSONSchema();
+
+      expect(Object.keys(schemas?.[0].schema.properties ?? {})).toStrictEqual(['term', 'limit']);
+    });
+
+    it('ignores `querystring` on OpenAPI 3.0 and 3.1', () => {
+      for (const version of ['3.0.3', '3.1.0']) {
+        const oas = initQuerystringApi(version, {
+          get: {
+            parameters: [formQuerystring, { name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+          },
+        });
+
+        const schemas = oas.operation('/search', 'get').getParametersAsJSONSchema();
+
+        expect(schemas?.map(schema => schema.type)).toStrictEqual(['path']);
+        expect(schemas?.[0].schema.properties).toStrictEqual({ id: { type: 'string' } });
+      }
+    });
+
+    it('treats a `querystring` that is not form-urlencoded as one query parameter named after it', async () => {
+      const oas = initQuerystringApi('3.2.0', {
+        get: {
+          parameters: [
+            {
+              ...formQuerystring,
+              required: true,
+              content: {
+                'application/json': formQuerystring.content?.['application/x-www-form-urlencoded'] as MediaTypeObject,
+              },
+            },
+            { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+          ],
+        },
+      });
+
+      const schemas = oas.operation('/search', 'get').getParametersAsJSONSchema();
+      const query = schemas?.find(group => group.type === 'query');
+
+      expect(schemas?.map(group => group.type)).toStrictEqual(['path', 'query']);
+      expect(query?.schema.required).toStrictEqual(['search']);
+      expect(query?.schema.properties?.search).toStrictEqual({
+        type: 'object',
+        required: ['term'],
+        properties: { term: { type: 'string' }, limit: { type: 'integer' } },
+        description: 'The entire query string, described as a single object.',
+      });
+
+      const merged = oas.operation('/search', 'get').getParametersAsJSONSchema({ mergeIntoBodyAndMetadata: true });
+      const validate = metadataValidator(oas);
+
+      expect(
+        (merged?.[0].schema.allOf as SchemaObject[]).map(entry => Object.keys(entry.properties ?? {})),
+      ).toStrictEqual([['id'], ['search']]);
+      expect(validate({ id: '1', search: { term: 'x' } })).toBe(true);
+      expect(validate({ id: '1' })).toBe(false);
+      await expect(schemas?.map(group => group.schema)).toBeValidJSONSchemas();
+    });
+
+    it('returns no query group for a `querystring` without a content schema', () => {
+      const oas = initQuerystringApi('3.2.0', {
+        get: {
+          parameters: [
+            { ...formQuerystring, content: { 'application/x-www-form-urlencoded': {} } },
+            { name: 'id', in: 'path', required: true, schema: { type: 'string' } },
+          ],
+        },
+      });
+
+      const schemas = oas.operation('/search', 'get').getParametersAsJSONSchema();
+
+      expect(schemas?.map(schema => schema.type)).toStrictEqual(['path']);
     });
   });
 });

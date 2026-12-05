@@ -15,6 +15,7 @@ describe('HTTP Headers', () => {
   describe('#normalizeHeader', () => {
     it('should not convert a compliant string', () => {
       const header = 'Accept';
+
       expect(normalizeHeader(header)).toBe(header);
     });
 

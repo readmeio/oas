@@ -27,6 +27,7 @@ describe('CJS build', () => {
 
     for (const file of cjsFiles) {
       const source = fs.readFileSync(file, 'utf8');
+
       // oxlint-disable-next-line vitest/valid-expect -- false positive, `expect()` supports a second argument
       expect(source, path.relative(distDir, file)).not.toMatch(
         /require\(["']@apidevtools\/json-schema-ref-parser["']\)/,
@@ -42,9 +43,11 @@ describe('CJS build', () => {
       info: { title: 'CJS smoke', version: '1.0.0' },
       paths: {},
     });
+
     expect(parsed.openapi).toBe('3.0.0');
 
     const api = await dereference(relativePath('specs/circular/circular.yaml'));
+
     expect(api.info.title).toBe('Circular $Refs');
     expect(api.definitions.person.properties.spouse).toStrictEqual(api.definitions.person);
   });

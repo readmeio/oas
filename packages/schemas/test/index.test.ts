@@ -8,6 +8,7 @@ function isJsonSchemaDraft4(obj: unknown) {
   expect(obj).toHaveProperty('$schema');
   expect(obj).toHaveProperty('properties');
   expect(obj).toHaveProperty('definitions');
+
   return true;
 }
 
@@ -17,6 +18,7 @@ function isJsonSchemaDraft202012(obj: unknown) {
   expect(obj).toHaveProperty('$schema');
   expect(obj).toHaveProperty('properties');
   expect(obj).toHaveProperty('$defs');
+
   return true;
 }
 

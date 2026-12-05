@@ -34,6 +34,7 @@ describe('OpenAPIReducer discriminator dependencies', () => {
 
     // Keeping the children lets response conversion build the discriminator's oneOf choices.
     const response = new Oas(reduced).operation('/pets', 'get').getResponseAsJSONSchema('200');
+
     expect(response?.[0].schema.components?.schemas?.Pet).toMatchObject({
       oneOf: expectedChildren.map(name => ({ $ref: `#/components/schemas/${name}` })),
     });
@@ -65,8 +66,10 @@ describe('OpenAPIReducer discriminator dependencies', () => {
     const reduced = OpenAPIReducer.init(oas.api).byOperation('/', 'get').reduce();
 
     expect(reduced.components?.schemas).toStrictEqual(oas.api.components?.schemas);
+
     const fullResponse = oas.operation('/', 'get').getResponseAsJSONSchema('200');
     const reducedResponse = new Oas(reduced).operation('/', 'get').getResponseAsJSONSchema('200');
+
     expect(reducedResponse).toStrictEqual(fullResponse);
     expect(reducedResponse?.[0].schema.components?.schemas?.['Pet/Base~1']).toMatchObject({
       oneOf: [{ $ref: '#/components/schemas/Cat~1Type~01' }],
@@ -97,9 +100,11 @@ describe('OpenAPIReducer discriminator dependencies', () => {
 
     expect(reduced).not.toHaveProperty('paths');
     expect(reduced.components?.schemas).toStrictEqual(definition.components?.schemas);
+
     const response = new Oas(reduced)
       .operation('petsChanged', 'post', { isWebhook: true })
       .getResponseAsJSONSchema('200');
+
     expect(response?.[0].schema.components?.schemas?.Pet).toMatchObject({
       oneOf: ['Cat', 'Dog', 'Lizard'].map(name => ({ $ref: `#/components/schemas/${name}` })),
     });
