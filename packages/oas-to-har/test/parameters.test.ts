@@ -254,6 +254,57 @@ describe('parameter handling', () => {
       ]);
     });
 
+    it('leaves out an undefined property whose encoding `contentType` is JSON', () => {
+      const parameter = withSchema(
+        { type: 'object', properties: { a: { type: 'array' }, b: { type: 'string' } } },
+        { encoding: { a: { contentType: 'application/json' } } },
+      );
+
+      expect(queryStringFor(parameter, { a: undefined, b: 'x' })).toStrictEqual([{ name: 'b', value: 'x' }]);
+      expect(queryStringFor(parameter, { a: [1, undefined] })).toStrictEqual([{ name: 'a', value: '1' }]);
+    });
+
+    it('ignores a `required` that is not an array', () => {
+      const parameter = withSchema({ type: 'object', required: true, properties: { a: { type: 'string' } } });
+
+      expect(queryStringFor({ ...parameter, required: true }, { a: 'x' })).toStrictEqual([{ name: 'a', value: 'x' }]);
+    });
+
+    it('reads the schema of a `content` entry that is a `$ref` to `components.mediaTypes`', () => {
+      const spec = Oas.init({
+        openapi: '3.2.0',
+        info: { title: 'querystring', version: '1.0.0' },
+        paths: {
+          '/search': {
+            get: {
+              parameters: [
+                {
+                  name: 'search',
+                  in: 'querystring',
+                  content: { 'application/x-www-form-urlencoded': { $ref: '#/components/mediaTypes/Query' } },
+                },
+              ],
+            },
+          },
+        },
+        components: {
+          mediaTypes: {
+            Query: {
+              schema: {
+                type: 'object',
+                required: ['page'],
+                properties: { page: { type: 'integer', default: 1 } },
+                additionalProperties: false,
+              },
+            },
+          },
+        },
+      } as Parameters<typeof Oas.init>[0]);
+
+      const har = oasToHar(spec, spec.operation('/search', 'get'), { query: { extra: 'z' } });
+      expect(har.log.entries[0].request.queryString).toStrictEqual([{ name: 'page', value: '1' }]);
+    });
+
     describe('media types that are not form-urlencoded', () => {
       it('writes the whole query string as one entry with no name', async () => {
         // The examples from the OpenAPI 3.2 Parameter Object.

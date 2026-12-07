@@ -60,7 +60,7 @@ export function formQuerystringParameters(
     query && typeof query === 'object' && !Array.isArray(query) ? { ...query } : {};
 
   if (schema && (param.required || Object.keys(values).length)) {
-    for (const name of schema.required ?? []) {
+    for (const name of Array.isArray(schema.required) ? schema.required : []) {
       const property = dereferenceRef(schema.properties?.[name], api);
       if (values[name] === undefined && hasUsableDefault(property)) {
         values[name] = property.default;

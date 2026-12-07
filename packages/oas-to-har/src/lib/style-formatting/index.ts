@@ -298,6 +298,11 @@ export interface FormPropertyEncoding {
 }
 
 function formatFormValue(name: string, value: unknown, contentType: string | undefined): any {
+  // Left undefined so the property, or this array item, is not written at all.
+  if (value === undefined) {
+    return undefined;
+  }
+
   if ((value !== null && typeof value === 'object') || (contentType && matchesMimeType.json(contentType))) {
     return encodeURIComponent(JSON.stringify(value));
   }
