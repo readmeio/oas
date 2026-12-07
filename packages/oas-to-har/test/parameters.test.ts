@@ -1,7 +1,7 @@
 // oxlint-disable vitest/expect-expect -- assertions live in the helpers below
 import type { DataForHAR } from '../src/lib/types.js';
 import type { Request } from 'har-format';
-import type { OperationObject } from 'oas/types';
+import type { OperationObject, ParameterObject } from 'oas/types';
 
 import toBeAValidHAR from 'jest-expect-har';
 import Oas from 'oas';
@@ -13,6 +13,40 @@ import commonParameters from './__datasets__/common-parameters.json' with { type
 
 // oxlint-disable-next-line vitest/require-hook
 expect.extend({ toBeAValidHAR });
+
+function specFor(openapi: string, parameter: ParameterObject, path = '/anything/documents/search') {
+  return Oas.init({
+    openapi,
+    info: { title: 'querystring', version: '1.0.0' },
+    paths: {
+      [path]: {
+        get: {
+          operationId: 'searchDocuments',
+          parameters: [parameter],
+        },
+      },
+    },
+  });
+}
+
+function requestFor(parameter: ParameterObject, query?: DataForHAR['query']) {
+  const spec = specFor('3.2.0', parameter);
+  return oasToHar(spec, spec.operation('/anything/documents/search', 'get'), query ? { query } : {}).log.entries[0]
+    .request;
+}
+
+function queryStringFor(parameter: ParameterObject, query?: DataForHAR['query']) {
+  return requestFor(parameter, query).queryString;
+}
+
+function nonFormParameter(contentType: string, schema: Record<string, unknown>, extra: Partial<ParameterObject> = {}) {
+  return {
+    name: 'selector',
+    in: 'querystring',
+    content: { [contentType]: { schema } },
+    ...extra,
+  } as ParameterObject;
+}
 
 // oxlint-disable vitest/no-standalone-expect -- these run when a test calls the helper
 const assertPath = vi.defineHelper(async (operation: OperationObject, formData: DataForHAR, expected: string) => {
@@ -87,6 +121,237 @@ const assertHeaders = vi.defineHelper(
 // oxlint-enable vitest/no-standalone-expect
 
 describe('parameter handling', () => {
+  describe('querystring', () => {
+    const searchParameter: ParameterObject = {
+      name: 'search',
+      in: 'querystring',
+      content: {
+        'application/x-www-form-urlencoded': {
+          schema: {
+            type: 'object',
+            properties: {
+              term: { type: 'string' },
+              limit: { type: 'integer' },
+            },
+          },
+        },
+      },
+    };
+
+    it('writes a form-urlencoded querystring from `formData.query`', async () => {
+      const spec = specFor('3.2.0', searchParameter);
+      const har = oasToHar(spec, spec.operation('/anything/documents/search', 'get'), {
+        query: { term: 'readme', limit: 5 },
+      });
+
+      await expect(har).toBeAValidHAR();
+      expect(har.log.entries[0].request.queryString).toStrictEqual([
+        { name: 'term', value: 'readme' },
+        { name: 'limit', value: '5' },
+      ]);
+    });
+
+    it('encodes reserved characters in a form-urlencoded querystring and keeps an already-encoded value', async () => {
+      const spec = specFor('3.2.0', searchParameter);
+      const har = oasToHar(spec, spec.operation('/anything/documents/search', 'get'), {
+        query: { term: 'a&limit=100', limit: encodeURIComponent('already&encoded') },
+      });
+
+      await expect(har).toBeAValidHAR();
+      expect(har.log.entries[0].request.queryString).toStrictEqual([
+        { name: 'term', value: 'a%26limit%3D100' },
+        { name: 'limit', value: 'already%26encoded' },
+      ]);
+    });
+
+    it('keeps the key of array and object properties in a form-urlencoded querystring', async () => {
+      const spec = specFor('3.2.0', searchParameter);
+      const har = oasToHar(spec, spec.operation('/anything/documents/search', 'get'), {
+        query: { term: 'readme', tags: ['a', 'b'], filter: { limit: 1, sort: 'asc' } },
+      });
+
+      await expect(har).toBeAValidHAR();
+      expect(har.log.entries[0].request.queryString).toStrictEqual([
+        { name: 'term', value: 'readme' },
+        { name: 'tags', value: 'a' },
+        { name: 'tags', value: 'b' },
+        { name: 'filter', value: encodeURIComponent('{"limit":1,"sort":"asc"}') },
+      ]);
+    });
+
+    function withSchema(schema: Record<string, unknown>, mediaType: Record<string, unknown> = {}): ParameterObject {
+      return {
+        ...searchParameter,
+        content: { 'application/x-www-form-urlencoded': { schema, ...mediaType } },
+      };
+    }
+
+    it('JSON-encodes each object item of an array property', () => {
+      expect(queryStringFor(searchParameter, { term: 'x', filters: [{ a: 1 }, { b: 2 }] })).toStrictEqual([
+        { name: 'term', value: 'x' },
+        { name: 'filters', value: encodeURIComponent('{"a":1}') },
+        { name: 'filters', value: encodeURIComponent('{"b":2}') },
+      ]);
+    });
+
+    it('serializes a property like a query parameter when its encoding sets `style`, `explode`, or `allowReserved`', () => {
+      const parameter = withSchema(
+        { type: 'object', properties: { t: { type: 'array' }, f: { type: 'object' }, p: { type: 'string' } } },
+        {
+          encoding: {
+            t: { style: 'form', explode: false },
+            f: { style: 'deepObject', explode: true },
+            p: { allowReserved: true },
+          },
+        },
+      );
+
+      expect(queryStringFor(parameter, { t: ['x', 'y'], f: { a: 1 }, p: 'a/b' })).toStrictEqual([
+        { name: 't', value: 'x,y' },
+        { name: 'f[a]', value: '1' },
+        { name: 'p', value: 'a/b' },
+      ]);
+    });
+
+    it('JSON-encodes a property whose encoding `contentType` is JSON', () => {
+      const parameter = withSchema(
+        { type: 'object', properties: { term: { type: 'string' } } },
+        { encoding: { term: { contentType: 'application/json' } } },
+      );
+
+      expect(queryStringFor(parameter, { term: 'x' })).toStrictEqual([
+        { name: 'term', value: encodeURIComponent('"x"') },
+      ]);
+    });
+
+    it('fills a required property from its default when the querystring is required', () => {
+      const schema = {
+        type: 'object',
+        required: ['limit', 'term'],
+        properties: {
+          limit: { type: 'integer', default: 25 },
+          offset: { type: 'integer', default: 5 },
+          term: { type: 'string' },
+        },
+      };
+
+      expect(queryStringFor({ ...withSchema(schema), required: true })).toStrictEqual([{ name: 'limit', value: '25' }]);
+      // Optional and empty: the query string is not sent, so no defaults either.
+      expect(queryStringFor(withSchema(schema))).toStrictEqual([]);
+      expect(queryStringFor(withSchema(schema), { term: 'x' })).toStrictEqual([
+        { name: 'term', value: 'x' },
+        { name: 'limit', value: '25' },
+      ]);
+    });
+
+    it('drops keys a closed query object does not declare', () => {
+      const closed = withSchema({
+        type: 'object',
+        properties: { term: { type: 'string' } },
+        additionalProperties: false,
+      });
+
+      expect(queryStringFor(closed, { term: 'x', page: 2 })).toStrictEqual([{ name: 'term', value: 'x' }]);
+      expect(queryStringFor(searchParameter, { term: 'x', page: 2 })).toStrictEqual([
+        { name: 'term', value: 'x' },
+        { name: 'page', value: '2' },
+      ]);
+    });
+
+    it('leaves out an undefined property whose encoding `contentType` is JSON', () => {
+      const parameter = withSchema(
+        { type: 'object', properties: { a: { type: 'array' }, b: { type: 'string' } } },
+        { encoding: { a: { contentType: 'application/json' } } },
+      );
+
+      expect(queryStringFor(parameter, { a: undefined, b: 'x' })).toStrictEqual([{ name: 'b', value: 'x' }]);
+      expect(queryStringFor(parameter, { a: [1, undefined] })).toStrictEqual([{ name: 'a', value: '1' }]);
+    });
+
+    it('ignores a `required` that is not an array', () => {
+      const parameter = withSchema({ type: 'object', required: true, properties: { a: { type: 'string' } } });
+
+      expect(queryStringFor({ ...parameter, required: true }, { a: 'x' })).toStrictEqual([{ name: 'a', value: 'x' }]);
+    });
+
+    it('reads the schema of a `content` entry that is a `$ref` to `components.mediaTypes`', () => {
+      const spec = Oas.init({
+        openapi: '3.2.0',
+        info: { title: 'querystring', version: '1.0.0' },
+        paths: {
+          '/search': {
+            get: {
+              parameters: [
+                {
+                  name: 'search',
+                  in: 'querystring',
+                  content: { 'application/x-www-form-urlencoded': { $ref: '#/components/mediaTypes/Query' } },
+                },
+              ],
+            },
+          },
+        },
+        components: {
+          mediaTypes: {
+            Query: {
+              schema: {
+                type: 'object',
+                required: ['page'],
+                properties: { page: { type: 'integer', default: 1 } },
+                additionalProperties: false,
+              },
+            },
+          },
+        },
+      } as Parameters<typeof Oas.init>[0]);
+
+      const har = oasToHar(spec, spec.operation('/search', 'get'), { query: { extra: 'z' } });
+
+      expect(har.log.entries[0].request.queryString).toStrictEqual([{ name: 'page', value: '1' }]);
+    });
+
+    describe('media types that are not form-urlencoded', () => {
+      it('appends the whole query string to the URL with no name', async () => {
+        // The examples from the OpenAPI 3.2 Parameter Object.
+        const json = nonFormParameter('application/json', { type: 'object' });
+        const jsonPath = nonFormParameter('application/jsonpath', { type: 'string' });
+        const url = 'https://example.com/anything/documents/search';
+
+        expect(requestFor(json, { selector: { numbers: [1, 2], flag: null } })).toMatchObject({
+          url: `${url}?%7B%22numbers%22%3A%5B1%2C2%5D%2C%22flag%22%3Anull%7D`,
+          queryString: [],
+        });
+        expect(requestFor(jsonPath, { selector: '$.a.b[1:1]' })).toMatchObject({
+          url: `${url}?%24.a.b%5B1%3A1%5D`,
+          queryString: [],
+        });
+
+        const spec = specFor('3.2.0', json);
+
+        await expect(
+          oasToHar(spec, spec.operation('/anything/documents/search', 'get'), { query: { selector: { a: 1 } } }),
+        ).toBeAValidHAR();
+      });
+
+      it('uses the schema default when the parameter is required and has no value', () => {
+        const parameter = nonFormParameter('text/plain', { type: 'string', default: 'a b' }, { required: true });
+
+        expect(requestFor(parameter).url).toBe('https://example.com/anything/documents/search?a%20b');
+        expect(requestFor({ ...parameter, required: false }).url).toBe('https://example.com/anything/documents/search');
+      });
+    });
+
+    it('ignores `querystring` on OpenAPI 3.0', async () => {
+      const spec = specFor('3.0.3', searchParameter);
+      const har = oasToHar(spec, spec.operation('/anything/documents/search', 'get'), {
+        query: { term: 'readme', limit: 5 },
+      });
+
+      await expect(har).toBeAValidHAR();
+      expect(har.log.entries[0].request.queryString).toStrictEqual([]);
+    });
+  });
+
   describe('path', () => {
     it('should pass through unknown path params', () => {
       const spec = Oas.init({

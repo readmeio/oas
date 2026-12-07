@@ -284,3 +284,60 @@ export function formatStyle(value: unknown, parameter: ParameterObject): any {
 
   return stylizeValue(value, parameter);
 }
+
+/**
+ * The parts of an Encoding Object that affect a form-urlencoded property.
+ *
+ * @see {@link https://spec.openapis.org/oas/v3.2.0.html#encoding-object}
+ */
+export interface FormPropertyEncoding {
+  allowReserved?: boolean;
+  contentType?: string;
+  explode?: boolean;
+  style?: string;
+}
+
+function formatFormValue(name: string, value: unknown, contentType: string | undefined): any {
+  // Left undefined so the property, or this array item, is not written at all.
+  if (value === undefined) {
+    return undefined;
+  }
+
+  if ((value !== null && typeof value === 'object') || (contentType && matchesMimeType.json(contentType))) {
+    return encodeURIComponent(JSON.stringify(value));
+  }
+
+  return formatStyle(value, { name, in: 'query', style: 'form' });
+}
+
+/**
+ * Serialize one property of an OpenAPI 3.2 form-urlencoded `querystring` object.
+ *
+ * When its Encoding Object sets `style`, `explode`, or `allowReserved`, the property is serialized
+ * like a query parameter with those settings and `contentType` is ignored. Otherwise each value
+ * (each item, for an array, which repeats its key) is encoded by content type: JSON for objects or
+ * a JSON `contentType`, and plain form encoding for everything else.
+ *
+ * @see {@link https://spec.openapis.org/oas/v3.2.0.html#encoding-the-x-www-form-urlencoded-media-type}
+ */
+export function formatFormUrlEncodedProperty(
+  name: string,
+  value: unknown,
+  { allowReserved, contentType, explode, style }: FormPropertyEncoding = {},
+): any {
+  if (style !== undefined || explode !== undefined || allowReserved !== undefined) {
+    return formatStyle(value, {
+      name,
+      in: 'query',
+      style: (style ?? 'form') as ParameterObject['style'],
+      explode,
+      allowReserved,
+    });
+  }
+
+  if (Array.isArray(value)) {
+    return value.map(item => formatFormValue(name, item, contentType));
+  }
+
+  return formatFormValue(name, value, contentType);
+}

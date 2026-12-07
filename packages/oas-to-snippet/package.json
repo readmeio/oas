@@ -49,7 +49,7 @@
     "test": "echo 'Please run tests from the root!' && exit 1"
   },
   "dependencies": {
-    "@readme/httpsnippet": "^11.4.1",
+    "@readme/httpsnippet": "^11.6.0",
     "@readme/oas-to-har": "^40.0.0",
     "oas": "^40.0.0"
   },

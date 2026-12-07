@@ -294,7 +294,8 @@ export function getParameterContentSchema(
     return null;
   }
 
-  const mediaTypeObject = param.content[contentType];
+  // OpenAPI 3.2 allows a `content` entry to be a `$ref`, such as to `components.mediaTypes`.
+  const mediaTypeObject = dereferenceRef(param.content[contentType], api);
   if (typeof mediaTypeObject === 'object' && mediaTypeObject && 'schema' in mediaTypeObject && mediaTypeObject.schema) {
     const schema = isRef(mediaTypeObject.schema) ? dereferenceRef(mediaTypeObject.schema, api) : mediaTypeObject.schema;
     if (!schema || isRef(schema)) {
