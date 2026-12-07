@@ -397,10 +397,11 @@ export default function oasToHar(
       appendHarValue(har.queryString, name, value);
     });
   } else if (querystring) {
-    // The whole query string is one value with no name, which an empty `name` marks.
+    // The whole query string is one value with no name. `queryString` entries are name/value
+    // pairs, so the value goes straight into the URL instead, as browsers record it in a HAR.
     const value = nonFormQuerystring(querystring.parameter, querystring.contentType, formData.query, oas.api);
     if (value !== undefined) {
-      har.queryString.push({ name: '', value });
+      har.url += `${har.url.includes('?') ? '&' : '?'}${value}`;
     }
   } else {
     parameters

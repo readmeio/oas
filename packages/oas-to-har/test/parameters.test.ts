@@ -29,10 +29,14 @@ function specFor(openapi: string, parameter: ParameterObject, path = '/anything/
   });
 }
 
-function queryStringFor(parameter: ParameterObject, query?: DataForHAR['query']) {
+function requestFor(parameter: ParameterObject, query?: DataForHAR['query']) {
   const spec = specFor('3.2.0', parameter);
   return oasToHar(spec, spec.operation('/anything/documents/search', 'get'), query ? { query } : {}).log.entries[0]
-    .request.queryString;
+    .request;
+}
+
+function queryStringFor(parameter: ParameterObject, query?: DataForHAR['query']) {
+  return requestFor(parameter, query).queryString;
 }
 
 function nonFormParameter(contentType: string, schema: Record<string, unknown>, extra: Partial<ParameterObject> = {}) {
@@ -306,17 +310,20 @@ describe('parameter handling', () => {
     });
 
     describe('media types that are not form-urlencoded', () => {
-      it('writes the whole query string as one entry with no name', async () => {
+      it('appends the whole query string to the URL with no name', async () => {
         // The examples from the OpenAPI 3.2 Parameter Object.
         const json = nonFormParameter('application/json', { type: 'object' });
         const jsonPath = nonFormParameter('application/jsonpath', { type: 'string' });
+        const url = 'https://example.com/anything/documents/search';
 
-        expect(queryStringFor(json, { selector: { numbers: [1, 2], flag: null } })).toStrictEqual([
-          { name: '', value: '%7B%22numbers%22%3A%5B1%2C2%5D%2C%22flag%22%3Anull%7D' },
-        ]);
-        expect(queryStringFor(jsonPath, { selector: '$.a.b[1:1]' })).toStrictEqual([
-          { name: '', value: '%24.a.b%5B1%3A1%5D' },
-        ]);
+        expect(requestFor(json, { selector: { numbers: [1, 2], flag: null } })).toMatchObject({
+          url: `${url}?%7B%22numbers%22%3A%5B1%2C2%5D%2C%22flag%22%3Anull%7D`,
+          queryString: [],
+        });
+        expect(requestFor(jsonPath, { selector: '$.a.b[1:1]' })).toMatchObject({
+          url: `${url}?%24.a.b%5B1%3A1%5D`,
+          queryString: [],
+        });
 
         const spec = specFor('3.2.0', json);
 
@@ -328,8 +335,8 @@ describe('parameter handling', () => {
       it('uses the schema default when the parameter is required and has no value', () => {
         const parameter = nonFormParameter('text/plain', { type: 'string', default: 'a b' }, { required: true });
 
-        expect(queryStringFor(parameter)).toStrictEqual([{ name: '', value: 'a%20b' }]);
-        expect(queryStringFor({ ...parameter, required: false })).toStrictEqual([]);
+        expect(requestFor(parameter).url).toBe('https://example.com/anything/documents/search?a%20b');
+        expect(requestFor({ ...parameter, required: false }).url).toBe('https://example.com/anything/documents/search');
       });
     });
 
