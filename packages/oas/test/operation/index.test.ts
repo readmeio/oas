@@ -1552,6 +1552,72 @@ describe('#getOperationId()', () => {
         expect(operation.getOperationId({ friendlyCase: true })).toBe('postPetAdoption');
       });
     });
+
+    describe('`customGenerator`', () => {
+      it('should use the custom generator when an operationId does not exist', () => {
+        const spec = createOasForPaths({
+          '/pet/{petId}': {
+            get: {
+              responses: {},
+            },
+          },
+        });
+
+        const operation = spec.operation('/pet/{petId}', 'get');
+
+        expect(
+          operation.getOperationId({
+            customGenerator: (path, method) => `${method}:${path}`,
+          }),
+        ).toBe('get:/pet/{petId}');
+      });
+
+      it('should pass the operation schema to the custom generator', () => {
+        const spec = createOasForPaths({
+          '/pet': {
+            post: {
+              summary: 'Add a new pet',
+              responses: {},
+            },
+          },
+        });
+
+        const operation = spec.operation('/pet', 'post');
+
+        expect(
+          operation.getOperationId({
+            customGenerator: (path, method, schema) => `${method} ${path} ${schema.summary}`,
+          }),
+        ).toBe('post /pet Add a new pet');
+      });
+
+      it('should not override an operationId that already exists', () => {
+        const operation = petstore.operation('/pet/{petId}', 'delete');
+        let called = false;
+
+        expect(
+          operation.getOperationId({
+            customGenerator: () => {
+              called = true;
+              return 'customId';
+            },
+          }),
+        ).toBe('deletePet');
+        expect(called).toBe(false);
+      });
+
+      it('should fall back to the default generation if the custom generator returns an empty string', () => {
+        const operation = multipleSecurities.operation('/multiple-combo-auths-duped', 'get');
+
+        expect(operation.getOperationId({ customGenerator: () => '' })).toBe('get_multiple-combo-auths-duped');
+      });
+
+      it('should take precedence over `friendlyCase`', () => {
+        const operation = multipleSecurities.operation('/multiple-combo-auths-duped', 'get');
+
+        expect(operation.getOperationId({ friendlyCase: true, customGenerator: () => 'customId' })).toBe('customId');
+      });
+    });
   });
 
   describe('and we are using the static method instead of the instance', () => {
