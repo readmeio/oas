@@ -1,6 +1,6 @@
 function matchesMediaType(types: string[], mediaType: string): boolean {
   return types.some(type => {
-    return mediaType.indexOf(type) > -1;
+    return mediaType.includes(type);
   });
 }
 

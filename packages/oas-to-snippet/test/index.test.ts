@@ -29,6 +29,17 @@ const formData = {
   },
 };
 
+function querystringSpec(content: Record<string, unknown>) {
+  return Oas.init({
+    openapi: '3.2.0',
+    info: { title: 'querystring', version: '1.0.0' },
+    servers: [{ url: 'https://example.com' }],
+    paths: {
+      '/search': { get: { parameters: [{ name: 'search', in: 'querystring', content }] } },
+    },
+  });
+}
+
 describe('oas-to-snippet', () => {
   let petstore: Oas;
 
@@ -598,17 +609,6 @@ formData.append('filename', await new Response(fs.createReadStream('owlbert-shru
     });
   });
 });
-
-function querystringSpec(content: Record<string, unknown>) {
-  return Oas.init({
-    openapi: '3.2.0',
-    info: { title: 'querystring', version: '1.0.0' },
-    servers: [{ url: 'https://example.com' }],
-    paths: {
-      '/search': { get: { parameters: [{ name: 'search', in: 'querystring', content }] } },
-    },
-  });
-}
 
 describe('OpenAPI 3.2 `querystring` parameters', () => {
   it('should write each property of a form-urlencoded query object into the URL', () => {
