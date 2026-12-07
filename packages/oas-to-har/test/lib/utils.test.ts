@@ -221,6 +221,7 @@ describe('#parseJSONStrings()', () => {
 
   it('should parse object from string and then process nested JSON strings within it', () => {
     const input = '{"outer": "{\\"inner\\": 42}"}';
+
     expect(parseJSONStrings(input)).toStrictEqual({
       outer: { inner: 42 },
     });
@@ -234,6 +235,7 @@ describe('#parseJSONStringsInBodyWithSchema()', () => {
     const payload = { a: 1, b: '{"x":2}', c: 'plain' };
 
     const matched = parseJSONStrings(structuredClone(payload));
+
     expect(matched).toStrictEqual({
       a: 1,
       b: {
@@ -600,6 +602,7 @@ describe('#parseJSONStringsInBodyWithSchema()', () => {
     };
 
     const result = parseJSONStringsInBodyWithSchema(payload, root, api) as typeof payload;
+
     expect(result.label).toBe('a');
     expect(result.next?.label).toBe('b');
     expect(result.next?.next?.label).toBe('001');

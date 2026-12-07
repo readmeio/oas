@@ -252,6 +252,7 @@ describe('OASNormalize', () => {
           };
 
           const o = new OASNormalize(spec, { enablePaths: false });
+
           await expect(o.validate()).rejects.toThrow('Unable to resolve $ref pointer "/etc/passwd"');
         });
 
@@ -281,11 +282,13 @@ describe('OASNormalize', () => {
 
           it('should not allow `file://` `$ref`s when `enablePaths` is disabled', async () => {
             const o = new OASNormalize(spec, { enablePaths: false });
+
             await expect(o.validate()).rejects.toThrow('Unable to resolve $ref pointer "file:///etc/passwd"');
           });
 
           it('should not allow `validate({ parser })` to re-enable filesystem `$ref`s when `enablePaths` is disabled', async () => {
             const o = new OASNormalize(spec, { enablePaths: false });
+
             await expect(o.validate({ parser: {} })).rejects.toThrow(
               'Unable to resolve $ref pointer "file:///etc/passwd"',
             );

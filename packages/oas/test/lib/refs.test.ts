@@ -47,12 +47,14 @@ describe('#dereferenceRef()', () => {
 
   it('should return non-ref value as-is', () => {
     const schema = { type: 'string', description: 'A string' };
+
     expect(dereferenceRef(schema)).toBe(schema);
     expect(dereferenceRef(schema, petstore as OpenAPIDocument)).toBe(schema);
   });
 
   it('should return `$ref` as-is when no definition is provided', () => {
     const ref = { $ref: '#/components/schemas/Pet' };
+
     expect(dereferenceRef(ref)).toStrictEqual(ref);
   });
 
@@ -110,11 +112,13 @@ describe('#dereferenceRef()', () => {
   describe('and dereferencing fails', () => {
     it('should return original `$ref` the referenced path doesnt exist', () => {
       const ref = { $ref: '#/components/schemas/Nonexistent' };
+
       expect(dereferenceRef(ref, petstore as OpenAPIDocument)).toStrictEqual(ref);
     });
 
     it('should return original `$ref` when the ref is in an invalid format', () => {
       const ref = { $ref: 'some-other-ref' };
+
       expect(dereferenceRef(ref, petstore as OpenAPIDocument)).toStrictEqual(ref);
     });
   });
@@ -231,6 +235,7 @@ describe('#dereferenceRefDeep()', () => {
 
   it('should leave `$ref` in place when a definition is not supplied', () => {
     const ref = { $ref: '#/components/schemas/Pet' };
+
     expect(dereferenceRefDeep({ outer: [ref] })).toStrictEqual({ outer: [ref] });
   });
 
@@ -245,6 +250,7 @@ describe('#dereferenceRefDeep()', () => {
     } as unknown as OpenAPIDocument;
 
     const out = dereferenceRefDeep({ $ref: '#/components/schemas/A' }, circular);
+
     expect(out).toStrictEqual({
       items: [{ $ref: '#/components/schemas/A' }],
     });
@@ -252,6 +258,7 @@ describe('#dereferenceRefDeep()', () => {
 
   it('should leave an invalid nested `$ref` unchanged when lookup fails', () => {
     const ref = { $ref: '#/components/schemas/Nope' };
+
     expect(dereferenceRefDeep({ x: ref }, petstore as OpenAPIDocument)).toStrictEqual({ x: ref });
   });
 
@@ -267,6 +274,7 @@ describe('#dereferenceRefDeep()', () => {
     } as unknown as OpenAPIDocument;
 
     dereferenceRefDeep({ $ref: '#/components/schemas/Root' }, api, seen);
+
     expect(seen.has('#/components/schemas/Root')).toBe(true);
     expect(seen.has('#/components/schemas/Leaf')).toBe(true);
   });
@@ -369,6 +377,7 @@ describe('#mergeReferencedSchemasIntoRoot()', () => {
     mergeReferencedSchemasIntoRoot(root, refMapping);
 
     const oneOf = root.components?.schemas?.Discriminated?.oneOf;
+
     expect(Array.isArray(oneOf)).toBe(true);
     expect(oneOf).toHaveLength(3);
 
@@ -424,6 +433,7 @@ describe('#mergeReferencedSchemasIntoRoot()', () => {
     mergeReferencedSchemasIntoRoot(root, refMapping);
 
     const allOf = root.components?.schemas?.Tuple?.allOf;
+
     expect(Array.isArray(allOf)).toBe(true);
     expect(allOf).toHaveLength(2);
 
@@ -437,6 +447,7 @@ describe('#mergeReferencedSchemasIntoRoot()', () => {
     const refMapping = new Map([['https://example.com/schemas/Foo.json', { type: 'string' }]]);
 
     mergeReferencedSchemasIntoRoot(root, refMapping);
+
     expect(root).toStrictEqual({ x: 1 });
   });
 
@@ -445,6 +456,7 @@ describe('#mergeReferencedSchemasIntoRoot()', () => {
     const refMapping = new Map([['#/only', { type: 'string' }]]);
 
     mergeReferencedSchemasIntoRoot(root, refMapping);
+
     expect(root).toStrictEqual({ x: 1 });
   });
 

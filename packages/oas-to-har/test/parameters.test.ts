@@ -179,6 +179,7 @@ describe('parameter handling', () => {
       });
 
       const har = oasToHar(spec, spec.operation('/path-param/{id}', 'get'), {});
+
       await expect(har).toBeAValidHAR();
       expect(har.log.entries[0].request.url).toBe('https://example.com/path-param/id');
     });
@@ -207,6 +208,7 @@ describe('parameter handling', () => {
       });
 
       const har = oasToHar(spec, spec.operation('/path-param/{id}', 'get'), {});
+
       await expect(har).toBeAValidHAR();
       expect(har.log.entries[0].request.url).toBe('https://example.com/path-param/99');
     });
@@ -285,6 +287,7 @@ describe('parameter handling', () => {
       });
 
       const har = oasToHar(spec, spec.operation('/query', 'get'), {});
+
       await expect(har).toBeAValidHAR();
       expect(har.log.entries[0].request.queryString).toStrictEqual([{ name: 'limit', value: '25' }]);
     });
@@ -678,6 +681,7 @@ describe('parameter handling', () => {
         });
 
         const har = oasToHar(spec, spec.operation('/query', 'get'), {});
+
         await expect(har).toBeAValidHAR();
         expect(har.log.entries[0].request.queryString).toStrictEqual([
           { name: 'contentJson', value: encodeURIComponent('{"foo":"default","bar":42}') },
@@ -791,6 +795,7 @@ describe('parameter handling', () => {
       });
 
       const har = oasToHar(spec, spec.operation('/cookie', 'get'), {});
+
       await expect(har).toBeAValidHAR();
       expect(har.log.entries[0].request.cookies).toStrictEqual([{ name: 'session', value: 'anon' }]);
     });
@@ -859,6 +864,7 @@ describe('parameter handling', () => {
       });
 
       const har = oasToHar(spec, spec.operation('/header', 'post'), {});
+
       await expect(har).toBeAValidHAR();
       expect(har.log.entries[0].request.headers).toStrictEqual([{ name: 'X-Auth', value: 'secret-token' }]);
     });
@@ -891,6 +897,7 @@ describe('parameter handling', () => {
       });
 
       const har = oasToHar(spec, spec.operation('/header', 'post'), {});
+
       await expect(har).toBeAValidHAR();
       expect(har.log.entries[0].request.headers).toStrictEqual([{ name: 'X-Auth', value: 'secret-token' }]);
     });
@@ -1333,6 +1340,7 @@ describe('parameter handling', () => {
       const operation = spec.operation('/anything/{id}', 'post');
 
       const existingCount = operation.schema?.parameters?.length || 0;
+
       expect(existingCount).not.toBe(0);
 
       oasToHar(spec, operation, {

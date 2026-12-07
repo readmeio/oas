@@ -1689,6 +1689,7 @@ describe('Oas', () => {
         }).not.toThrow(new TypeError('Unexpected CLOSE at 1, expected END'));
 
         const res = oas.findOperation(uri, method);
+
         expect(res?.url).toStrictEqual({
           origin: 'https://example.com',
           path: '/v1/endpoint',
@@ -2830,6 +2831,7 @@ describe('Oas', () => {
   describe('.getSecurityScheme()', () => {
     it('should return the security scheme object for an existing inline scheme', () => {
       const scheme = multipleSecurities.getSecurityScheme('apiKeyScheme');
+
       expect(scheme).toStrictEqual({
         type: 'apiKey',
         name: 'testKey',
@@ -2888,6 +2890,7 @@ describe('Oas', () => {
       });
 
       expect(oas.hasSecurityScheme('refScheme')).toBe(true);
+
       const scheme = oas.getSecurityScheme('refScheme');
 
       expect(scheme).toBeDefined();

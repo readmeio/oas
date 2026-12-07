@@ -15,6 +15,18 @@ const config: KnipConfig = {
     '@types/har-format',
   ],
 
+  oxfmt: {
+    config: ['oxfmt.config.mts'],
+  },
+
+  oxlint: {
+    config: ['oxlint.config.mts'],
+  },
+
+  vitest: {
+    config: ['vitest.config.mts'],
+  },
+
   workspaces: {
     'packages/oas-normalize': {
       // Mocked in tests via the repo-root install (see vitest.config.mts alias); not a package dep.

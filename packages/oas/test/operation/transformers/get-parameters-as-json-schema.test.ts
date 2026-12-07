@@ -661,6 +661,7 @@ describe('.getParametersAsJSONSchema()', () => {
       });
 
       const schemas = oas.operation('/', 'get').getParametersAsJSONSchema();
+
       expect(schemas).toHaveLength(0);
     });
 
@@ -677,6 +678,7 @@ describe('.getParametersAsJSONSchema()', () => {
       });
 
       const schemas = oas.operation('/', 'get').getParametersAsJSONSchema();
+
       expect(schemas).toHaveLength(0);
     });
 
@@ -1091,6 +1093,7 @@ describe('.getParametersAsJSONSchema()', () => {
       };
 
       const responseSchemas = operation.getResponseAsJSONSchema('200');
+
       expect(responseSchemas?.[0].schema).toStrictEqual({
         $schema: 'https://json-schema.org/draft/2020-12/schema#',
         ...expectedResponseSchema,
@@ -1361,6 +1364,7 @@ describe('.getParametersAsJSONSchema()', () => {
       });
 
       const schemas = oas.operation('/', 'get').getParametersAsJSONSchema();
+
       expect(schemas).toStrictEqual([
         {
           label: 'Headers',
@@ -2117,6 +2121,7 @@ describe('.getParametersAsJSONSchema()', () => {
         });
 
         const schemas = oas.operation('/', 'get').getParametersAsJSONSchema();
+
         expect(schemas).toMatchSnapshot();
         await expect(schemas?.map(s => s.schema)).toBeValidJSONSchemas();
       });
@@ -2357,6 +2362,7 @@ describe('.getParametersAsJSONSchema()', () => {
         const typeE = (event?.oneOf as Record<string, unknown>[])?.[4];
         const typeDMetadata = (typeD?.properties as Record<string, unknown>)?.metadata as Record<string, unknown>;
         const typeEMetadata = (typeE?.properties as Record<string, unknown>)?.metadata as Record<string, unknown>;
+
         expect(typeEMetadata).not.toHaveProperty('$ref');
         expect(typeEMetadata).toStrictEqual(typeDMetadata);
 
@@ -2427,6 +2433,7 @@ describe('.getParametersAsJSONSchema()', () => {
 
         it('keeps metadata while dropping validation siblings on the same property', () => {
           const mixed = props.mixedKeepsMetadataDropsValidation;
+
           expect(mixed).toMatchObject({ description: 'Mixed kept', 'x-keep': 'yes', type: 'object' });
           expect(mixed).not.toHaveProperty('enum');
           expect(mixed).toHaveProperty('properties.id');
@@ -2556,6 +2563,7 @@ describe('.getParametersAsJSONSchema()', () => {
           for (let i = 0; i < DEPTH - 1; i += 1) {
             cursor = (cursor.properties as Record<string, Record<string, unknown>> | undefined)?.lvl ?? {};
           }
+
           expect(cursor.properties).toHaveProperty('fromA');
           expect(cursor.properties).toHaveProperty('fromB');
 
@@ -2669,6 +2677,7 @@ describe('.getParametersAsJSONSchema()', () => {
         operation.getParametersAsJSONSchema({ hideReadOnlyProperties: true });
 
         const parameter = operation.getParameters().find(param => param.name === 'filter');
+
         expect(parameter?.schema).toMatchObject({
           properties: {
             id: { type: 'string', readOnly: true },
@@ -2681,6 +2690,7 @@ describe('.getParametersAsJSONSchema()', () => {
         const operation = readOnlyWriteOnly.operation('/readOnly', 'post');
 
         const schemas = operation.getParametersAsJSONSchema({ hideReadOnlyProperties: true });
+
         expect(schemas?.[0].schema).toStrictEqual({
           $schema: 'https://json-schema.org/draft/2020-12/schema#',
           $ref: '#/components/schemas/readOnly',
@@ -2698,6 +2708,7 @@ describe('.getParametersAsJSONSchema()', () => {
         const operation = readOnlyWriteOnly.operation('/readOnly', 'put');
 
         const schemas = operation.getParametersAsJSONSchema({ hideReadOnlyProperties: true });
+
         expect(schemas).toStrictEqual([
           {
             type: 'body',
@@ -2819,6 +2830,7 @@ describe('.getParametersAsJSONSchema()', () => {
         const operation = readOnlyWriteOnly.operation('/writeOnly', 'post');
 
         const schemas = operation.getParametersAsJSONSchema({ hideWriteOnlyProperties: true });
+
         expect(schemas?.[0].schema).toStrictEqual({
           $schema: 'https://json-schema.org/draft/2020-12/schema#',
           $ref: '#/components/schemas/writeOnly',
@@ -2836,6 +2848,7 @@ describe('.getParametersAsJSONSchema()', () => {
         const operation = readOnlyWriteOnly.operation('/writeOnly', 'put');
 
         const schemas = operation.getParametersAsJSONSchema({ hideWriteOnlyProperties: true });
+
         expect(schemas).toStrictEqual([
           {
             type: 'body',
@@ -2889,9 +2902,11 @@ describe('.getParametersAsJSONSchema()', () => {
 
         const schemas = operation.getParametersAsJSONSchema();
         const bodySchema = schemas?.find(s => s.type === 'body');
+
         expect(bodySchema).toBeDefined();
 
         const schema = bodySchema?.schema as SchemaObject;
+
         expect(schema.oneOf).toBeDefined();
         expect(Array.isArray(schema.oneOf)).toBe(true);
         expect(schema.oneOf).toHaveLength(2);
@@ -2969,9 +2984,11 @@ describe('.getParametersAsJSONSchema()', () => {
 
         const schemas = operation.getParametersAsJSONSchema();
         const bodySchema = schemas?.find(s => s.type === 'body');
+
         expect(bodySchema).toBeDefined();
 
         const schema = bodySchema?.schema as SchemaObject;
+
         expect(schema.oneOf).toBeDefined();
         expect(Array.isArray(schema.oneOf)).toBe(true);
         expect(schema.oneOf).toHaveLength(2);

@@ -219,6 +219,7 @@ describe('OpenAPIPruner', () => {
     const pruned = OpenAPIPruner.init(definition).removePath('/pets').prune();
 
     await expect(pruned).toBeAValidOpenAPIDefinition();
+
     if (!isOpenAPI31(pruned)) {
       assert.fail('Resulting schema is not an OpenAPI 3.1 definition.');
     }
@@ -233,6 +234,7 @@ describe('OpenAPIPruner', () => {
     const pruned = OpenAPIPruner.init(definition).removeOperation('/pet/:id', 'get').prune();
 
     await expect(pruned).toBeAValidOpenAPIDefinition();
+
     if (!isOpenAPI31(pruned)) {
       assert.fail('Resulting schema is not an OpenAPI 3.1 definition.');
     }
@@ -251,6 +253,7 @@ describe('OpenAPIPruner', () => {
     const pruned = OpenAPIPruner.init(definition).removePath('/extra').prune();
 
     await expect(pruned).toBeAValidOpenAPIDefinition();
+
     if (!isOpenAPI31(pruned)) {
       assert.fail('Resulting schema is not an OpenAPI 3.1 definition.');
     }
@@ -297,6 +300,7 @@ describe('OpenAPIPruner', () => {
     }
 
     referencedPath.get.tags = ['internal'];
+
     expect(() => OpenAPIPruner.init(taggedDefinition).removeTag('internal').prune()).toThrow(
       'Cannot remove operation `GET /endpoint1` because it is referenced.',
     );
@@ -358,6 +362,7 @@ describe('OpenAPIPruner', () => {
     const pruned = OpenAPIPruner.init(definition).removeWebhook('newPet', 'post').prune();
 
     await expect(pruned).toBeAValidOpenAPIDefinition();
+
     if (!isOpenAPI31(pruned)) {
       assert.fail('Resulting schema is not an OpenAPI 3.1 definition.');
     }
@@ -370,6 +375,7 @@ describe('OpenAPIPruner', () => {
     expect(webhookPruned).not.toHaveProperty('webhooks');
     expect(webhookPruned).not.toHaveProperty('components');
   });
+
   it('removes an OpenAPI 3.2 `query` operation without dropping sibling methods', () => {
     const definition = {
       openapi: '3.2.0',
