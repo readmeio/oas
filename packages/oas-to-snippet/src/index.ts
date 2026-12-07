@@ -30,20 +30,6 @@ function hasCurlGlobSyntax(har: HarForSnippet) {
   });
 }
 
-/**
- * `@readme/oas-to-har` writes the query string of an OpenAPI 3.2 `querystring` parameter that is
- * not form-urlencoded (`?%7B%22a%22%3A1%7D`) as an entry with an empty `name`. `@readme/httpsnippet`
- * always writes `name=value`, which would send `?=%7B%22a%22%3A1%7D`, so those entries are left
- * out of snippets until it can write a query value with no name.
- */
-function withoutNamelessQueryValues(har: ReturnType<typeof generateHar>) {
-  har.log.entries.forEach(({ request }) => {
-    request.queryString = request.queryString.filter(({ name }) => name !== '');
-  });
-
-  return har;
-}
-
 export default function oasToSnippet(
   oas: Oas,
   operation: Operation,
@@ -140,7 +126,7 @@ export default function oasToSnippet(
     return { code: '', highlightMode: false, install: false };
   }
 
-  const har = opts.harOverride || withoutNamelessQueryValues(generateHar(oas, operation, values, auth));
+  const har = opts.harOverride || generateHar(oas, operation, values, auth);
   const snippet = new HTTPSnippet(har as HarRequest, {
     // We should only expect HAR's generated with `@readme/oas-to-har` to already be encoded.
     harIsAlreadyEncoded: !opts.harOverride,

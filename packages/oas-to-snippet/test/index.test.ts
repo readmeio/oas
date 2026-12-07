@@ -629,11 +629,11 @@ describe('OpenAPI 3.2 `querystring` parameters', () => {
     expect(code).toContain("const url = 'https://example.com/search?term=a%20b%26c&tags=x&tags=y';");
   });
 
-  it('should leave out a query string with no name until `@readme/httpsnippet` can write one', () => {
+  it('should write a query string with no name into the URL without a `=`', () => {
     const spec = querystringSpec({ 'application/json': { schema: { type: 'object' } } });
 
     const { code } = oasToSnippet(spec, spec.operation('/search', 'get'), { query: { search: { a: 1 } } }, {}, 'node');
 
-    expect(code).toContain("const url = 'https://example.com/search';");
+    expect(code).toContain("const url = 'https://example.com/search?%7B%22a%22%3A1%7D';");
   });
 });
