@@ -306,6 +306,7 @@ describe('parameter handling', () => {
       } as Parameters<typeof Oas.init>[0]);
 
       const har = oasToHar(spec, spec.operation('/search', 'get'), { query: { extra: 'z' } });
+
       expect(har.log.entries[0].request.queryString).toStrictEqual([{ name: 'page', value: '1' }]);
     });
 

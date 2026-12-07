@@ -1,5 +1,5 @@
 import type { DataForHAR } from './types.js';
-import type { MediaTypeObject, OpenAPIDocument, ParameterObject, SchemaObject } from 'oas/types';
+import type { OpenAPIDocument, ParameterObject, SchemaObject } from 'oas/types';
 
 import { isRef } from 'oas/types';
 import { dereferenceRef, matchesMimeType } from 'oas/utils';
@@ -53,7 +53,7 @@ export function formQuerystringParameters(
     return [];
   }
 
-  const mediaType = dereferenceRef(param.content?.[contentType], api) as MediaTypeObject | undefined;
+  const mediaType = dereferenceRef(param.content?.[contentType], api);
   const encoding = (mediaType && !isRef(mediaType) ? mediaType.encoding : undefined) ?? {};
   const schema = getParameterContentSchema(param, contentType, api);
   const values: Record<string, unknown> =

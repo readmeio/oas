@@ -294,10 +294,17 @@ export function getParametersAsJSONSchema(
 
     // A `querystring` that is not form-urlencoded has one value (the whole query string), so it is
     // a single query parameter named after it. A form-urlencoded one is handled below.
-    const parametersByType = Map.groupBy<string, ParameterObject>(
-      operationParams.filter(param => !isReservedHeaderParameter(param, hasSecurity)),
-      param => (querystring && !querystring.form && param === querystring.parameter ? 'query' : param.in),
-    );
+    const parametersByType = new Map<string, ParameterObject[]>();
+    for (const param of operationParams) {
+      if (isReservedHeaderParameter(param, hasSecurity)) {
+        continue;
+      }
+
+      const type = querystring && !querystring.form && param === querystring.parameter ? 'query' : param.in;
+      const parameters = parametersByType.get(type) ?? [];
+      parameters.push(param);
+      parametersByType.set(type, parameters);
+    }
 
     const transformed = Object.keys(types)
       .map(type => {
