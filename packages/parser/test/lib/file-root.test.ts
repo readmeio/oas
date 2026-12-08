@@ -269,6 +269,80 @@ describe('filesystem `$ref` root', () => {
     await expect(dereference(spec)).rejects.toThrow(/outside the allowed directory/i);
   });
 
+  it('should read a filesystem-path source when `resolve.file` is present but undefined', async () => {
+    const root = makeDir('oas-file-root-');
+    const pet = { type: 'object', title: 'undefined file option' };
+    fs.writeFileSync(path.join(root, 'pet.json'), JSON.stringify(pet));
+    const spec = writeSpec(root, './pet.json');
+
+    await expect(dereference(spec, { resolve: { file: undefined } })).resolves.toMatchObject({
+      paths: { '/pets': { get: { responses: { '200': { content: { 'application/json': { schema: pet } } } } } } },
+    });
+  });
+
+  it('should report a dangling symlink inside the root as a missing file', async () => {
+    const root = makeDir('oas-file-root-');
+    fs.symlinkSync('./missing.json', path.join(root, 'dangling.json'));
+    const spec = writeSpec(root, './dangling.json');
+
+    const thrown = await dereference(spec).catch((err: unknown) => err);
+
+    expect(thrown).toBeInstanceOf(ResolverError);
+    expect(String(thrown)).toMatch(/no such file or directory/i);
+    expect(String(thrown)).not.toMatch(/outside the allowed directory/i);
+  });
+
+  it('should still refuse a dangling symlink that points outside the root', async () => {
+    const root = makeDir('oas-file-root-');
+    fs.symlinkSync('/no/such/oas-file-root/secret.json', path.join(root, 'dangling.json'));
+    const spec = writeSpec(root, './dangling.json');
+
+    await expect(dereference(spec)).rejects.toThrow(/outside the allowed directory/i);
+  });
+
+  it('should report a source in a missing directory as a missing file, not a missing root', async () => {
+    const missing = path.join(makeDir('oas-file-root-'), 'nope', 'openapi.json');
+
+    const thrown = await bundle(missing).catch((err: unknown) => err);
+
+    expect(thrown).toBeInstanceOf(ResolverError);
+    expect(String(thrown)).toMatch(/error opening file/i);
+    expect(String(thrown)).toMatch(/ENOENT/);
+    expect(String(thrown)).not.toMatch(/root directory/i);
+  });
+
+  it('should resolve a relative `fileRoot` once, so a later `chdir` cannot split the jail from the base', async () => {
+    const parent = makeDir('oas-file-root-');
+    const elsewhere = makeDir('oas-file-root-elsewhere-');
+    fs.mkdirSync(path.join(parent, 'specs'));
+    const pet = { type: 'object', title: 'relative root' };
+    fs.writeFileSync(path.join(parent, 'specs', 'pet.json'), JSON.stringify(pet));
+
+    const original = process.cwd();
+    process.chdir(parent);
+    try {
+      const pending = bundle(definitionWithRef('./pet.json'), { resolve: { file: true, fileRoot: './specs' } });
+      process.chdir(elsewhere);
+
+      await expect(pending).resolves.toMatchObject({
+        paths: { '/pets': { get: { responses: { '200': { content: { 'application/json': { schema: pet } } } } } } },
+      });
+    } finally {
+      process.chdir(original);
+    }
+  });
+
+  it.skipIf(!fs.existsSync('/proc/self/fd'))('should read a file whose name ends in ` (deleted)`', async () => {
+    const root = makeDir('oas-file-root-');
+    const pet = { type: 'object', title: 'not deleted' };
+    fs.writeFileSync(path.join(root, 'old (deleted)'), JSON.stringify(pet));
+    const spec = writeSpec(root, './old%20(deleted)');
+
+    await expect(dereference(spec)).resolves.toMatchObject({
+      paths: { '/pets': { get: { responses: { '200': { content: { 'application/json': { schema: pet } } } } } } },
+    });
+  });
+
   it('should report a symlink loop inside the root as an open error', async () => {
     const root = makeDir('oas-file-root-');
     fs.symlinkSync('./b.json', path.join(root, 'a.json'));

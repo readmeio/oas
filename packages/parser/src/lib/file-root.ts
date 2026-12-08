@@ -40,6 +40,7 @@ interface NodeFS {
     readlink(path: PathLike): Promise<string>;
     realpath(path: PathLike): Promise<string>;
     stat(path: PathLike): Promise<Stats>;
+    stat(path: PathLike, opts: { bigint: true }): Promise<BigIntStats>;
   };
 }
 
@@ -199,6 +200,33 @@ export async function resolveCallerBasePath(
 }
 
 /**
+ * Copy of `options` with `resolve.fileRoot` and `resolve.fileBase` made absolute against the
+ * current working directory. A value that cannot be converted (a `file://` URL with a remote host)
+ * is left alone for the later checks to reject.
+ */
+export function absoluteFileOptions<O extends { resolve?: { fileBase?: string; fileRoot?: string } }>(
+  options: O | undefined,
+): O | undefined {
+  if (!options?.resolve || !hasNodeBuiltins()) {
+    return options;
+  }
+
+  const resolve = { ...options.resolve };
+  for (const key of ['fileRoot', 'fileBase'] as const) {
+    const value = resolve[key];
+    if (typeof value === 'string' && value.length > 0) {
+      try {
+        resolve[key] = toRawPath(value);
+      } catch {
+        // Reported when the root or base is used.
+      }
+    }
+  }
+
+  return { ...options, resolve };
+}
+
+/**
  * Reject a resolution base whose real path sits outside `root`.
  *
  * The final path component is not followed. A symlink used only as a base URL can stay inside the
@@ -258,7 +286,18 @@ export function createRootlessFileResolver(reason = 'filesystem references requi
  * a named pipe cannot stall the open. The root directory is `realpath`'d on first read and reused
  * for every `$ref` in the document, including nested files and `$id` re-bases.
  */
-export function createSandboxedFileResolver(root: string): ResolverOptions {
+export function createSandboxedFileResolver(
+  root: string,
+  opts: {
+    /**
+     * The root is the API source's own directory, not one the caller chose. When it is missing,
+     * the error names the file that could not be opened instead of an unconfigured root.
+     */
+    rootFromSource?: boolean;
+  } = {},
+): ResolverOptions {
+  // Resolved now so a later `chdir` cannot move the jail.
+  const absoluteRoot = hasNodeBuiltins() ? nodePath().resolve(root) : root;
   let rootRealPromise: Promise<string> | undefined;
 
   return {
@@ -282,12 +321,18 @@ export function createSandboxedFileResolver(root: string): ResolverOptions {
 
       // Created only after the path checks above, which throw synchronously: a root lookup started
       // earlier could reject with nothing awaiting it.
-      rootRealPromise ??= resolveRootDirectory(root);
+      rootRealPromise ??= resolveRootDirectory(absoluteRoot);
 
       let rootReal: string;
       try {
         rootReal = await rootRealPromise;
       } catch (err) {
+        // Only for a path under the missing root: anything else gets the root error, so this can't be
+        // used to probe whether a file outside the root exists.
+        if (opts.rootFromSource && isInsideRoot(absoluteRoot, absolute)) {
+          throw await missingFileError(absolute, label, err as Error);
+        }
+
         throw new ResolverError(err as Error, label);
       }
 
@@ -340,6 +385,22 @@ export async function realSourcePath(source: string): Promise<string> {
   } catch {
     return source;
   }
+}
+
+/**
+ * Error for a `$ref` whose default root (the source file's directory) does not exist: the file
+ * itself cannot be opened, so report that the way the stock resolver would.
+ */
+async function missingFileError(absolute: string, label: string, rootError: Error): Promise<ResolverError> {
+  const fs = await nodeFs();
+  try {
+    await fs.promises.stat(absolute);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return new ResolverError(new Error(`Error opening file ${absolute}: ${message}`), label);
+  }
+
+  return new ResolverError(rootError, label);
 }
 
 async function readInsideRoot(rootReal: string, absolute: string, label: string): Promise<Buffer> {
@@ -395,6 +456,7 @@ async function toResolverError(
     const reason = {
       changed: 'the path changed while it was being read',
       loop: 'too many symbolic links',
+      missing: 'no such file or directory',
       'not-directory': 'not a directory',
     }[problem];
 
@@ -419,12 +481,13 @@ async function toResolverError(
 async function classifyComponents(
   rootReal: string,
   absolute: string,
-): Promise<'changed' | 'loop' | 'not-directory' | 'outside'> {
+): Promise<'changed' | 'loop' | 'missing' | 'not-directory' | 'outside'> {
   const path = nodePath();
   const fs = await nodeFs();
 
-  const parts = absolute.split(path.sep).filter(Boolean);
+  // Split after the filesystem root so a Windows drive (`C:`) is not walked as a component.
   let current = path.parse(absolute).root;
+  const parts = absolute.slice(current.length).split(path.sep).filter(Boolean);
 
   for (const [index, part] of parts.entries()) {
     const next = path.join(current, part);
@@ -444,7 +507,26 @@ async function classifyComponents(
         // oxlint-disable-next-line no-await-in-loop -- only reached for a symlink
         target = await fs.promises.realpath(next);
       } catch (err) {
-        return inside && isCode(err, 'ELOOP') ? 'loop' : 'outside';
+        if (!inside) {
+          return 'outside';
+        }
+
+        if (isCode(err, 'ELOOP')) {
+          return 'loop';
+        }
+
+        // A dangling link whose target would be inside the root is a missing file, not an escape.
+        if (isEnoent(err)) {
+          try {
+            // oxlint-disable-next-line no-await-in-loop -- only reached for a dangling symlink
+            const linked = await fs.promises.readlink(next);
+            return isInsideRoot(rootReal, path.resolve(current, linked)) ? 'missing' : 'outside';
+          } catch {
+            return 'outside';
+          }
+        }
+
+        return 'outside';
       }
 
       if (inside && !isInsideRoot(rootReal, target)) {
@@ -566,17 +648,31 @@ async function openAndVerify(rootReal: string, located: string, fs: NodeFS): Pro
  * Kernel path of an open descriptor. Only `/proc/self/fd` is trusted: it is the path the
  * kernel opened, after directory symlinks. A missing procfs, or a path that is no longer
  * linked, cannot be checked and must not be read.
+ *
+ * The kernel marks an unlinked file by appending ` (deleted)`, which a real file name can also
+ * end with. The path is accepted only when it still names the same file (`dev` and `ino`) as the
+ * descriptor.
  */
 export async function pathOfDescriptor(fd: number): Promise<string | undefined> {
   const path = nodePath();
   const fs = await nodeFs();
   try {
-    const linked = await fs.promises.readlink(`/proc/self/fd/${fd}`);
-    if (!path.isAbsolute(linked) || linked.endsWith(' (deleted)')) {
+    const procPath = `/proc/self/fd/${fd}`;
+    const linked = await fs.promises.readlink(procPath);
+    if (!path.isAbsolute(linked)) {
       return undefined;
     }
 
-    return path.resolve(linked);
+    const resolved = path.resolve(linked);
+    const [opened, named] = await Promise.all([
+      fs.promises.stat(procPath, { bigint: true }),
+      fs.promises.lstat(resolved, { bigint: true }),
+    ]);
+    if (opened.dev !== named.dev || opened.ino !== named.ino) {
+      return undefined;
+    }
+
+    return resolved;
   } catch {
     return undefined;
   }

@@ -3,7 +3,7 @@ import type { APIDocument, ErrorDetails, ParserOptions, ValidationResult, Warnin
 import { $RefParser, dereferenceInternal, MissingPointerError } from '@apidevtools/json-schema-ref-parser';
 
 import { isOpenAPI, isSwagger } from './lib/assertions.js';
-import { hasNodeBuiltins, realSourcePath, resolveCallerBasePath } from './lib/file-root.js';
+import { absoluteFileOptions, hasNodeBuiltins, realSourcePath, resolveCallerBasePath } from './lib/file-root.js';
 import { stripOrphanedIds } from './repair.js';
 import { convertOptionsForParser, normalizeArguments, repairSchema } from './util.js';
 import { validateSchema } from './validators/schema.js';
@@ -31,12 +31,16 @@ function isFilesystemPathSource(api: unknown): api is string {
  */
 async function argumentsForParser<S extends APIDocument>(
   api: S | string,
-  options?: ParserOptions,
+  callerOptions?: ParserOptions,
 ): Promise<{
   path: string;
   schema: S | undefined;
   parserOptions: ReturnType<typeof convertOptionsForParser>;
 }> {
+  // `fileRoot` and `fileBase` are made absolute once, before anything awaits, so the jail and the
+  // base URL cannot be resolved against different working directories.
+  const options = absoluteFileOptions(callerOptions);
+
   // A source that is itself a symlink is read from its target, and its directory is the default
   // root. The caller chose that path, so the link is not treated like a `$ref` symlink.
   const sourcePath = isFilesystemPathSource(api) ? await realSourcePath(api) : undefined;

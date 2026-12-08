@@ -55,13 +55,15 @@ function convertFileResolverOption(
     return fileValue;
   }
 
-  const explicitlySet = Boolean(options?.resolve && 'file' in options.resolve);
+  // `{ file: undefined }` counts as unset, the same as leaving the key out.
+  const explicitlySet = fileValue !== undefined;
   const enabled = fileValue === true || (Boolean(opts.allowFileResolution) && !explicitlySet);
   if (!enabled) {
     return false;
   }
 
   let root = options?.resolve?.fileRoot;
+  const rootFromSource = !root && Boolean(opts.sourcePath);
   if (!root && opts.sourcePath) {
     try {
       root = directoryOfSource(opts.sourcePath);
@@ -76,7 +78,7 @@ function convertFileResolverOption(
     return createRootlessFileResolver();
   }
 
-  return createSandboxedFileResolver(root);
+  return createSandboxedFileResolver(root, { rootFromSource });
 }
 
 function isCustomFileResolver(fileValue: unknown): fileValue is Partial<ResolverOptions> {
