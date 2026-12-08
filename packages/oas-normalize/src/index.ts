@@ -45,6 +45,12 @@ export default class OASNormalize {
   private entryPath?: string;
 
   /**
+   * `entryPath` with symlinks resolved, looked up on first use. Relative `$ref`s and the default
+   * root follow the entry file's target, the same way the parser treats a symlinked source.
+   */
+  private entryRealPath?: Promise<string>;
+
+  /**
    * Absolute path of `pathsRoot`, captured at construction so a later `chdir` does not move it.
    * It is checked on the first `load()`, not here, so construction never touches the filesystem.
    */
@@ -63,6 +69,7 @@ export default class OASNormalize {
 
     if (!this.opts.parser) this.opts.parser = {};
     if (!this.opts.parser.resolve) this.opts.parser.resolve = {};
+    OASNormalize.assertNoParserFileRoot(this.opts.parser);
     this.opts.parser.resolve = {
       ...this.opts.parser.resolve,
       file: Boolean(this.opts.enablePaths),
@@ -181,6 +188,34 @@ export default class OASNormalize {
     }
   }
 
+  /**
+   * `oas-normalize` sets the parser's `resolve.fileRoot` and `resolve.fileBase` itself, from
+   * `pathsRoot` and the entry file. Refuse them here instead of dropping them without a word.
+   */
+  private static assertNoParserFileRoot(parser: ParserOptions): void {
+    for (const key of ['fileRoot', 'fileBase'] as const) {
+      if (parser.resolve?.[key] !== undefined) {
+        throw new Error(
+          `\`parser.resolve.${key}\` is not supported by oas-normalize. Use the \`pathsRoot\` option to choose the directory filesystem $refs resolve inside.`,
+        );
+      }
+    }
+  }
+
+  /**
+   * Real path of the entry file, or `entryPath` itself when it cannot be resolved (the read then
+   * reports the problem).
+   */
+  private async realEntryPath(): Promise<string | undefined> {
+    const entry = this.entryPath;
+    if (!entry) {
+      return;
+    }
+
+    this.entryRealPath ??= fs.promises.realpath(entry).catch(() => entry);
+    return this.entryRealPath;
+  }
+
   private static async convertPostmanToOpenAPI(schema: Record<string, unknown>) {
     return postmanToOpenAPI(JSON.stringify(schema), undefined, {
       outputFormat: 'json',
@@ -192,7 +227,8 @@ export default class OASNormalize {
    * Build parser options for bundle/dereference/validate.
    *
    */
-  private getParserOptions(overrides?: ParserOptions): ParserOptions {
+  private async getParserOptions(overrides?: ParserOptions): Promise<ParserOptions> {
+    const entry = this.opts.enablePaths ? await this.realEntryPath() : undefined;
     const base = this.opts.parser || {};
     const resolve: NonNullable<ParserOptions['resolve']> = {
       ...base.resolve,
@@ -201,7 +237,7 @@ export default class OASNormalize {
     };
 
     if (this.opts.enablePaths) {
-      const fileRoot = this.pathsRootPath ?? (this.entryPath ? path.dirname(this.entryPath) : undefined);
+      const fileRoot = this.pathsRootPath ?? (entry ? path.dirname(entry) : undefined);
       resolve.file = true;
 
       if (fileRoot) {
@@ -210,8 +246,8 @@ export default class OASNormalize {
         delete resolve.fileRoot;
       }
 
-      if (this.entryPath) {
-        resolve.fileBase = this.entryPath;
+      if (entry) {
+        resolve.fileBase = entry;
       } else {
         delete resolve.fileBase;
       }
@@ -233,7 +269,7 @@ export default class OASNormalize {
    */
   async bundle(): Promise<APIDocument> {
     if (this.cache.bundle) return this.cache.bundle;
-    const parserOptions = this.getParserOptions();
+    const parserOptions = await this.getParserOptions();
 
     return this.load()
       .then(schema => {
@@ -259,7 +295,7 @@ export default class OASNormalize {
    */
   async dereference(): Promise<APIDocument> {
     if (this.cache.deref) return this.cache.deref;
-    const parserOptions = this.getParserOptions();
+    const parserOptions = await this.getParserOptions();
 
     return this.load()
       .then(schema => {
@@ -352,7 +388,7 @@ export default class OASNormalize {
     } = {},
   ): Promise<ValidationResult> {
     const shouldThrowIfInvalid = opts.shouldThrowIfInvalid ?? true;
-    const parserOptions = this.getParserOptions(opts.parser);
+    const parserOptions = await this.getParserOptions(opts.parser);
     if (!parserOptions.validate) parserOptions.validate = {};
     if (!parserOptions.validate.errors) parserOptions.validate.errors = {};
 

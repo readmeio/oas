@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { bundle, dereference, ResolverError, readFileInsideRoot } from '../../src/index.js';
-import { isInsideRoot, pathOfDescriptor } from '../../src/lib/file-root.js';
+import { hasNodeBuiltins, isInsideRoot, pathOfDescriptor } from '../../src/lib/file-root.js';
 
 const secretContents = 'SECRET_CONTENT_12345';
 const directories: string[] = [];
@@ -191,6 +191,105 @@ describe('filesystem `$ref` root', () => {
 
       // oxlint-disable-next-line no-await-in-loop -- each directory is a separate jail case
       await expect(dereference(escaped)).rejects.toThrow(/outside the allowed directory/i);
+    }
+  });
+
+  it('should read a source whose name contains `?`', async () => {
+    const root = makeDir('oas-file-root-');
+    const pet = { type: 'object', title: 'question' };
+    fs.writeFileSync(path.join(root, 'pet.json'), JSON.stringify(pet));
+    const spec = writeSpec(root, './pet.json', 'what?.json');
+
+    await expect(dereference(spec)).resolves.toMatchObject({
+      paths: { '/pets': { get: { responses: { '200': { content: { 'application/json': { schema: pet } } } } } } },
+    });
+  });
+
+  it('should not decode a literal percent sequence in a directory name twice', async () => {
+    const parent = makeDir('oas-file-root-');
+
+    // `v%231` must not be read as `v#1`.
+    const literal = path.join(parent, 'v%231');
+    const decoy = path.join(parent, 'v#1');
+    fs.mkdirSync(literal);
+    fs.mkdirSync(decoy);
+    fs.writeFileSync(path.join(literal, 'pet.json'), JSON.stringify({ type: 'object', title: 'literal' }));
+    fs.writeFileSync(path.join(decoy, 'pet.json'), JSON.stringify({ type: 'object', title: 'decoy' }));
+
+    const spec = writeSpec(literal, './pet.json');
+
+    await expect(dereference(spec)).resolves.toMatchObject({
+      paths: {
+        '/pets': {
+          get: { responses: { '200': { content: { 'application/json': { schema: { title: 'literal' } } } } } },
+        },
+      },
+    });
+  });
+
+  it('should report a `$ref` through a regular file as an open error, not an escape', async () => {
+    const root = makeDir('oas-file-root-');
+    fs.writeFileSync(path.join(root, 'pet.json'), '{}');
+    const spec = writeSpec(root, './pet.json/name.json');
+
+    const thrown = await dereference(spec).catch((err: unknown) => err);
+
+    expect(thrown).toBeInstanceOf(ResolverError);
+    expect(String(thrown)).toMatch(/not a directory/i);
+    expect(String(thrown)).not.toMatch(/outside the allowed directory/i);
+  });
+
+  it('should follow file and directory symlinks whose targets stay inside the root', async () => {
+    const root = makeDir('oas-file-root-');
+    fs.mkdirSync(path.join(root, 'v2'));
+    const pet = { type: 'object', title: 'v2 pet' };
+    fs.writeFileSync(path.join(root, 'v2', 'pet.json'), JSON.stringify(pet));
+    fs.symlinkSync(path.join(root, 'v2', 'pet.json'), path.join(root, 'link.json'));
+    fs.symlinkSync('./link.json', path.join(root, 'chained.json'));
+    fs.symlinkSync(path.join(root, 'v2'), path.join(root, 'alias'));
+
+    for (const ref of ['./link.json', './chained.json', './alias/pet.json']) {
+      const spec = writeSpec(root, ref);
+
+      // oxlint-disable-next-line no-await-in-loop -- each `$ref` is a separate case
+      await expect(dereference(spec)).resolves.toMatchObject({
+        paths: { '/pets': { get: { responses: { '200': { content: { 'application/json': { schema: pet } } } } } } },
+      });
+    }
+  });
+
+  it('should refuse a chain of symlinks that ends outside the root', async () => {
+    const root = makeDir('oas-file-root-');
+    const outside = makeDir('oas-file-root-outside-');
+    fs.writeFileSync(path.join(outside, 'secret.json'), JSON.stringify(secretContents));
+    fs.symlinkSync(path.join(outside, 'secret.json'), path.join(root, 'hop.json'));
+    fs.symlinkSync('./hop.json', path.join(root, 'link.json'));
+    const spec = writeSpec(root, './link.json');
+
+    await expect(dereference(spec)).rejects.toThrow(/outside the allowed directory/i);
+  });
+
+  it('should report a symlink loop inside the root as an open error', async () => {
+    const root = makeDir('oas-file-root-');
+    fs.symlinkSync('./b.json', path.join(root, 'a.json'));
+    fs.symlinkSync('./a.json', path.join(root, 'b.json'));
+    const spec = writeSpec(root, './a.json');
+
+    const thrown = await dereference(spec).catch((err: unknown) => err);
+
+    expect(thrown).toBeInstanceOf(ResolverError);
+    expect(String(thrown)).toMatch(/too many symbolic links/i);
+    expect(String(thrown)).not.toMatch(/outside the allowed directory/i);
+  });
+
+  it('should treat every source as a URL when Node built-ins are unavailable', () => {
+    expect(hasNodeBuiltins()).toBe(true);
+
+    vi.stubGlobal('window', {});
+    try {
+      expect(hasNodeBuiltins()).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 

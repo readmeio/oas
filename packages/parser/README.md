@@ -263,6 +263,6 @@ const api = await bundle(spec, {
 });
 ```
 
-Absolute paths, `file://` URLs, and `..` segments resolve only when the file stays inside that directory. A symlink `$ref` is refused, including one whose target is inside the directory. `resolve.fileBase` sets the base URL for relative `$ref`s on an inline schema; it has to stay inside `fileRoot`. An API source that is itself a symlink is read from its target, and the target's directory is the default root.
+Absolute paths, `file://` URLs, `..` segments, and symlinks resolve only when the file's real path stays inside that directory. A symlink whose target is inside the directory is followed, and one that points outside it is refused. `resolve.fileBase` sets the base URL for relative `$ref`s on an inline schema; it has to stay inside `fileRoot`. An API source that is itself a symlink is read from its target, and the target's directory is the default root.
 
 On Linux, each path component is opened from the previous directory's descriptor through `/proc/self/fd`, so a directory swapped for a symlink during the read is caught. Other platforms open the file without following a final symlink and then check that the opened file is the one that was verified. That check still catches a malicious `$ref`. It can be raced by a process that rewrites directories inside the root while the read is running.

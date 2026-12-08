@@ -1073,6 +1073,67 @@ describe('OASNormalize', () => {
       await expect(o.load()).resolves.toMatchObject({ info: { title: 'Linked' } });
     });
 
+    it('should resolve `$ref`s next to the target of a symlinked entry', async () => {
+      const root = makeDir();
+      fs.mkdirSync(path.join(root, 'v2'));
+      const target = path.join(root, 'v2', 'openapi.json');
+      fs.writeFileSync(
+        target,
+        JSON.stringify({
+          openapi: '3.0.3',
+          info: { title: 'Linked', version: '1.0.0' },
+          paths: {},
+          components: { schemas: { Pet: { $ref: './pet.json' } } },
+        }),
+      );
+      fs.writeFileSync(path.join(root, 'v2', 'pet.json'), JSON.stringify({ type: 'object', title: 'v2 pet' }));
+      const link = path.join(root, 'openapi.json');
+      fs.symlinkSync(target, link);
+
+      await expect(new OASNormalize(link, { enablePaths: true, pathsRoot: root }).dereference()).resolves.toMatchObject(
+        {
+          components: { schemas: { Pet: { title: 'v2 pet' } } },
+        },
+      );
+
+      await expect(new OASNormalize(link, { enablePaths: true }).dereference()).resolves.toMatchObject({
+        components: { schemas: { Pet: { title: 'v2 pet' } } },
+      });
+    });
+
+    it('should bundle a symlinked entry outside `pathsRoot` whose target is inside it', async () => {
+      const root = makeDir();
+      const elsewhere = makeDir();
+      const target = path.join(root, 'openapi.json');
+      fs.writeFileSync(
+        target,
+        JSON.stringify({
+          openapi: '3.0.3',
+          info: { title: 'Linked', version: '1.0.0' },
+          paths: {},
+          components: { schemas: { Pet: { $ref: './pet.json' } } },
+        }),
+      );
+      fs.writeFileSync(path.join(root, 'pet.json'), JSON.stringify({ type: 'object', title: 'root pet' }));
+      const link = path.join(elsewhere, 'openapi.json');
+      fs.symlinkSync(target, link);
+
+      const o = new OASNormalize(link, { enablePaths: true, pathsRoot: root });
+
+      await expect(o.load()).resolves.toMatchObject({ info: { title: 'Linked' } });
+      await expect(o.bundle()).resolves.toMatchObject({ info: { title: 'Linked' } });
+      await expect(o.validate()).resolves.toMatchObject({ valid: true });
+    });
+
+    it('should refuse `parser.resolve.fileRoot` and `parser.resolve.fileBase` in favor of `pathsRoot`', () => {
+      expect(() => new OASNormalize({}, { enablePaths: true, parser: { resolve: { fileRoot: '/specs' } } })).toThrow(
+        /`parser.resolve.fileRoot` is not supported.*`pathsRoot`/,
+      );
+      expect(
+        () => new OASNormalize({}, { enablePaths: true, parser: { resolve: { fileBase: '/specs/api.json' } } }),
+      ).toThrow(/`parser.resolve.fileBase` is not supported/);
+    });
+
     it('should reject from `load()`, not the constructor, when `pathsRoot` is missing or is not a directory', async () => {
       const missing = path.join(os.tmpdir(), 'oas-normalize-missing-root');
 

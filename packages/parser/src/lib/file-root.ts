@@ -2,25 +2,36 @@ import type { FileInfo, ResolverOptions } from '@apidevtools/json-schema-ref-par
 import type { BigIntStats, PathLike, Stats } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
 
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-
 import { ResolverError } from '@apidevtools/json-schema-ref-parser';
 
 const PROTOCOL = /^(\w{2,}):\/\//i;
+
+/**
+ * URI-reserved characters that `decodeURI` leaves encoded but that are ordinary characters in a
+ * filesystem path. Matches `@apidevtools/json-schema-ref-parser`'s `toFileSystemPath`.
+ */
 const EXTRA_DECODE: readonly (readonly [RegExp, string])[] = [
   [/%23/gi, '#'],
   [/%24/gi, '$'],
   [/%26/gi, '&'],
   [/%2C/gi, ','],
+  [/%3F/gi, '?'],
   [/%40/gi, '@'],
 ];
+
+/**
+ * Linux `O_PATH`, which Node does not export. It opens a directory for lookups with only search
+ * permission, where `O_RDONLY` would also need read permission. The value is the asm-generic one
+ * every architecture Node supports on Linux uses.
+ */
+const LINUX_O_PATH = 0o10000000;
 
 interface NodeFS {
   constants: {
     O_DIRECTORY?: number;
     O_NOFOLLOW?: number;
     O_NONBLOCK?: number;
+    O_PATH?: number;
     O_RDONLY: number;
   };
   promises: {
@@ -32,15 +43,38 @@ interface NodeFS {
   };
 }
 
-let fsPromise: Promise<NodeFS> | undefined;
-
 /**
- * `fs` is loaded on demand so a browser bundle of this package does not pull it in until a
- * filesystem `$ref` is actually read.
+ * Whether Node's built-in modules can be loaded here. False in browsers and web workers, which have
+ * no filesystem resolver.
  */
+export function hasNodeBuiltins(): boolean {
+  if (typeof window !== 'undefined' || typeof process === 'undefined') {
+    return false;
+  }
+
+  if ((process as { browser?: boolean }).browser) {
+    return false;
+  }
+
+  return typeof process.getBuiltinModule === 'function';
+}
+
+/*
+ * Node built-ins are loaded with `process.getBuiltinModule` instead of `import` so bundlers have no
+ * module specifier to resolve, and a browser build of this package does not pull them in. They are
+ * only called once `hasNodeBuiltins()` has been checked, directly or through
+ * `isFilesystemReference()`.
+ */
+function nodePath() {
+  return process.getBuiltinModule('node:path');
+}
+
+function nodeUrl() {
+  return process.getBuiltinModule('node:url');
+}
+
 function nodeFs(): Promise<NodeFS> {
-  fsPromise ??= import('node:fs');
-  return fsPromise;
+  return Promise.resolve(process.getBuiltinModule('node:fs'));
 }
 
 /**
@@ -50,7 +84,7 @@ function nodeFs(): Promise<NodeFS> {
  * and `file:` URLs. Browsers have no filesystem resolver.
  */
 function isFilesystemReference(value: string | undefined): boolean {
-  if (typeof window !== 'undefined' || !value) {
+  if (!value || !hasNodeBuiltins()) {
     return false;
   }
 
@@ -69,6 +103,7 @@ function isFilesystemReference(value: string | undefined): boolean {
  * absolute; pass realpaths when symlinks are involved.
  */
 export function isInsideRoot(rootReal: string, candidate: string): boolean {
+  const path = nodePath();
   const relative = path.relative(rootReal, candidate);
   return relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
 }
@@ -78,7 +113,7 @@ export function isInsideRoot(rootReal: string, candidate: string): boolean {
  * `file:///etc/passwd` is jailed to `/etc`, not to a bogus `file:` directory.
  */
 export function directoryOfSource(sourcePath: string): string {
-  return path.dirname(toRawPath(sourcePath));
+  return nodePath().dirname(toRawPath(sourcePath));
 }
 
 /**
@@ -86,8 +121,9 @@ export function directoryOfSource(sourcePath: string): string {
  * resolver URL. `file://` inputs are still converted with `fileURLToPath`.
  */
 function toRawPath(input: string): string {
+  const path = nodePath();
   if (PROTOCOL.test(input) && isFilesystemReference(input)) {
-    return path.resolve(fileURLToPath(input));
+    return path.resolve(nodeUrl().fileURLToPath(input));
   }
 
   return path.resolve(input);
@@ -103,20 +139,25 @@ function toLocalPath(input: string): string {
   const hashIndex = input.indexOf('#');
   const withoutHash = hashIndex >= 0 ? input.slice(0, hashIndex) : input;
 
+  const path = nodePath();
   if (PROTOCOL.test(withoutHash) && isFilesystemReference(withoutHash)) {
     // `fileURLToPath` rejects non-local hosts. `path.resolve` collapses any `..` it leaves behind.
-    return path.resolve(fileURLToPath(withoutHash));
+    return path.resolve(nodeUrl().fileURLToPath(withoutHash));
   }
 
   let decoded = withoutHash.replace(/%(?![0-9A-Fa-f]{2})/g, '%25');
+
+  // The reserved characters are decoded before `decodeURI`, never after. A literal `%` in a file
+  // name arrives as `%25`, so `a%23b.json` arrives as `a%2523b.json`; decoding `%25` first would
+  // expose a `%23` that this pass would then wrongly turn into `#`.
+  for (const [pattern, replacement] of EXTRA_DECODE) {
+    decoded = decoded.replace(pattern, replacement);
+  }
+
   try {
     decoded = decodeURI(decoded);
   } catch {
     // Leave a malformed escape sequence in place; path resolution still fails closed.
-  }
-
-  for (const [pattern, replacement] of EXTRA_DECODE) {
-    decoded = decoded.replace(pattern, replacement);
   }
 
   return path.resolve(decoded);
@@ -135,7 +176,7 @@ export async function resolveCallerBasePath(
     return currentPath;
   }
 
-  if (options?.resolve?.file !== true) {
+  if (options?.resolve?.file !== true || !hasNodeBuiltins()) {
     return currentPath;
   }
 
@@ -161,7 +202,8 @@ export async function resolveCallerBasePath(
  * Reject a resolution base whose real path sits outside `root`.
  *
  * The final path component is not followed. A symlink used only as a base URL can stay inside the
- * root even when its target does not; reads of that symlink are still refused by the resolver.
+ * root even when its target does not; reads through that symlink are still checked by the resolver
+ * against the target's real path.
  */
 async function assertPathInsideRoot(candidate: string, root: string): Promise<void> {
   const rootReal = await resolveRootDirectory(root);
@@ -201,10 +243,12 @@ export function createRootlessFileResolver(reason = 'filesystem references requi
 /**
  * Filesystem resolver that reads a file only when its real path stays inside `root`.
  *
- * Symlinks are not followed. On Linux each path component is opened from the previous directory
- * descriptor through `/proc/self/fd`, and the opened descriptor's kernel path is checked against
- * the root before any bytes are read, so replacing a directory with a symlink cannot redirect the
- * read. Platforms without procfs (macOS, Windows) open the file with `O_NOFOLLOW` where available
+ * A symlink is allowed when its target is inside the root: the path is `realpath`'d once, that
+ * real path is checked against the root, and only the real path is opened. The open itself never
+ * follows a symlink, so one swapped in after the check is refused. On Linux each path component is
+ * opened from the previous directory descriptor through `/proc/self/fd`, and the opened
+ * descriptor's kernel path is checked against the root before any bytes are read, so replacing a
+ * directory with a symlink cannot redirect the read. Platforms without procfs (macOS, Windows) open the file with `O_NOFOLLOW` where available
  * and then confirm that the parent directory still realpaths inside the root and that the opened
  * descriptor is the same file (`dev` and `ino`) as the path that was checked. A process that can
  * rewrite directories inside the root while the read runs could still race that check; a `$ref`
@@ -254,8 +298,7 @@ export function createSandboxedFileResolver(root: string): ResolverOptions {
 
 /**
  * Read `file` only when its real path stays inside `root`, with the same checks the sandboxed
- * `$ref` resolver applies. A symlink at `file` itself is resolved first, so the caller's entry file
- * may be a link as long as its target is inside `root`; symlinks below that are refused.
+ * `$ref` resolver applies, so `file` may be a symlink as long as its target is inside `root`.
  *
  * Throws a `ResolverError` whose message says "outside the allowed directory" when the file
  * escapes `root`.
@@ -279,15 +322,7 @@ export async function readFileInsideRoot(file: string, root: string): Promise<Bu
     throw new ResolverError(err as Error, file);
   }
 
-  const fs = await nodeFs();
-  let real = absolute;
-  try {
-    real = await fs.promises.realpath(absolute);
-  } catch {
-    // A missing file falls through to the open, which reports it.
-  }
-
-  return readInsideRoot(rootReal, real, file);
+  return readInsideRoot(rootReal, absolute, file);
 }
 
 /**
@@ -311,7 +346,7 @@ async function readInsideRoot(rootReal: string, absolute: string, label: string)
   const fs = await nodeFs();
 
   try {
-    const located = await locateLexicalPath(absolute);
+    const located = await locateRealPath(absolute);
     if (!isInsideRoot(rootReal, located)) {
       throw outsideDirectory(label);
     }
@@ -326,7 +361,7 @@ async function readInsideRoot(rootReal: string, absolute: string, label: string)
       await handle.close();
     }
   } catch (err) {
-    throw toResolverError(err, absolute, label);
+    throw await toResolverError(err, rootReal, absolute, label);
   }
 }
 
@@ -334,13 +369,36 @@ async function readInsideRoot(rootReal: string, absolute: string, label: string)
  * Every failure becomes a `ResolverError` labelled with the `$ref`, matching the stock file
  * resolver. Internal `/proc/self/fd/...` paths are dropped from Node's messages.
  */
-function toResolverError(err: unknown, absolute: string, label: string): ResolverError {
+async function toResolverError(
+  err: unknown,
+  rootReal: string,
+  absolute: string,
+  label: string,
+): Promise<ResolverError> {
   if (err instanceof ResolverError) {
     return err;
   }
 
-  if (isCode(err, 'ELOOP') || isCode(err, 'ENOTDIR') || isCode(err, 'EOUTSIDE')) {
+  if (isCode(err, 'EOUTSIDE')) {
     return outsideDirectory(label);
+  }
+
+  // A symlink loop, a symlink swapped in after the containment check (refused by `O_NOFOLLOW`),
+  // and a file used as a directory fail with these codes. Only a path that really leaves the root is
+  // reported as an escape.
+  if (isCode(err, 'ELOOP') || isCode(err, 'ENOTDIR')) {
+    const problem = await classifyComponents(rootReal, absolute);
+    if (problem === 'outside') {
+      return outsideDirectory(label);
+    }
+
+    const reason = {
+      changed: 'the path changed while it was being read',
+      loop: 'too many symbolic links',
+      'not-directory': 'not a directory',
+    }[problem];
+
+    return new ResolverError(new Error(`Error opening file ${absolute}: ${reason}`), label);
   }
 
   if (isCode(err, 'ENOTFILE')) {
@@ -350,6 +408,62 @@ function toResolverError(err: unknown, absolute: string, label: string): Resolve
   const message = err instanceof Error ? err.message : String(err);
   const detail = message.replace(/,\s*\w+\s+'\/proc\/self\/fd\/[^']*'/g, '');
   return new ResolverError(new Error(`Error opening file ${absolute}: ${detail}`), label);
+}
+
+/**
+ * Walk `absolute` one component at a time and report why an open that failed with `ELOOP` or
+ * `ENOTDIR` failed. Symlinks are followed only while their targets stay inside the root, or above
+ * it (such as macOS's `/tmp`) on the way down to it. Anything that cannot be confirmed to stay
+ * inside the root is `outside`.
+ */
+async function classifyComponents(
+  rootReal: string,
+  absolute: string,
+): Promise<'changed' | 'loop' | 'not-directory' | 'outside'> {
+  const path = nodePath();
+  const fs = await nodeFs();
+
+  const parts = absolute.split(path.sep).filter(Boolean);
+  let current = path.parse(absolute).root;
+
+  for (const [index, part] of parts.entries()) {
+    const next = path.join(current, part);
+    const inside = isInsideRoot(rootReal, current);
+
+    let stat: BigIntStats;
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- each component is checked in order
+      stat = await fs.promises.lstat(next, { bigint: true });
+    } catch (err) {
+      return inside && isCode(err, 'ENOTDIR') ? 'not-directory' : 'outside';
+    }
+
+    if (stat.isSymbolicLink()) {
+      let target: string;
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- only reached for a symlink
+        target = await fs.promises.realpath(next);
+      } catch (err) {
+        return inside && isCode(err, 'ELOOP') ? 'loop' : 'outside';
+      }
+
+      if (inside && !isInsideRoot(rootReal, target)) {
+        return 'outside';
+      }
+
+      current = target;
+      continue;
+    }
+
+    if (index < parts.length - 1 && !stat.isDirectory()) {
+      return inside ? 'not-directory' : 'outside';
+    }
+
+    current = next;
+  }
+
+  // Every component resolved inside the root, so the open must have raced a change to the path.
+  return isInsideRoot(rootReal, current) ? 'changed' : 'outside';
 }
 
 let pinDirectories: Promise<boolean> | undefined;
@@ -375,6 +489,7 @@ function canPinDirectories(fs: NodeFS): Promise<boolean> {
  * by the file-type check instead of blocking the open.
  */
 async function openThroughDescriptors(rootReal: string, located: string, fs: NodeFS): Promise<FileHandle> {
+  const path = nodePath();
   const relative = path.relative(rootReal, located);
   const parts = relative === '' ? [] : relative.split(path.sep);
   if (!isInsideRoot(rootReal, located) || parts.some(part => part === '' || part === '.' || part === '..')) {
@@ -418,6 +533,7 @@ async function openThroughDescriptors(rootReal: string, located: string, fs: Nod
  * is caught.
  */
 async function openAndVerify(rootReal: string, located: string, fs: NodeFS): Promise<FileHandle> {
+  const path = nodePath();
   const handle = await fs.promises.open(located, openFlags(fs, false));
 
   try {
@@ -452,6 +568,7 @@ async function openAndVerify(rootReal: string, located: string, fs: NodeFS): Pro
  * linked, cannot be checked and must not be read.
  */
 export async function pathOfDescriptor(fd: number): Promise<string | undefined> {
+  const path = nodePath();
   const fs = await nodeFs();
   try {
     const linked = await fs.promises.readlink(`/proc/self/fd/${fd}`);
@@ -476,14 +593,30 @@ function openFlags(fs: NodeFS, directory: boolean): number {
   // oxlint-disable-next-line no-bitwise -- `O_RDONLY` and `O_NOFOLLOW` are open(2) flags.
   let flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0);
   if (directory) {
-    // oxlint-disable-next-line no-bitwise -- `O_DIRECTORY` is an open(2) flag.
-    flags |= fs.constants.O_DIRECTORY ?? 0;
+    // oxlint-disable-next-line no-bitwise -- `O_DIRECTORY` and `O_PATH` are open(2) flags.
+    flags |= (fs.constants.O_DIRECTORY ?? 0) | directoryLookupFlag(fs);
     return flags;
   }
 
   // oxlint-disable-next-line no-bitwise -- `O_NONBLOCK` keeps a named pipe from blocking the open.
   flags |= fs.constants.O_NONBLOCK ?? 0;
   return flags;
+}
+
+/**
+ * `O_PATH` on Linux, so a directory the process can search but not list can still be walked. Only
+ * directory descriptors use it; they are never read, only used as a `/proc/self/fd` base.
+ */
+function directoryLookupFlag(fs: NodeFS): number {
+  if (fs.constants.O_PATH !== undefined) {
+    return fs.constants.O_PATH;
+  }
+
+  if (process.platform !== 'linux' || process.arch.startsWith('sparc')) {
+    return 0;
+  }
+
+  return LINUX_O_PATH;
 }
 
 function codedError(code: string, message: string): Error {
@@ -503,6 +636,7 @@ function outsideDirectory(ref: string): ResolverError {
 }
 
 function asDirectoryBase(root: string): string {
+  const path = nodePath();
   const resolved = path.resolve(root);
   return resolved.endsWith(path.sep) ? resolved : `${resolved}${path.sep}`;
 }
@@ -511,6 +645,7 @@ function asDirectoryBase(root: string): string {
  * `realpath` of `root`. Throws when `root` is missing or is not a directory.
  */
 async function resolveRootDirectory(root: string): Promise<string> {
+  const path = nodePath();
   const fs = await nodeFs();
   const resolved = path.resolve(root);
 
@@ -530,11 +665,30 @@ async function resolveRootDirectory(root: string): Promise<string> {
 }
 
 /**
+ * Real path of `absolute`, following every symlink including the final component. A missing file is
+ * located through its nearest existing ancestor instead, so it can still be checked against the
+ * root and reported by the open.
+ */
+async function locateRealPath(absolute: string): Promise<string> {
+  const fs = await nodeFs();
+  try {
+    return await fs.promises.realpath(absolute);
+  } catch (err) {
+    if (!isEnoent(err)) {
+      throw err;
+    }
+  }
+
+  return locateLexicalPath(absolute);
+}
+
+/**
  * Absolute path of `absolute` after resolving symlinks in its ancestors, without following the
  * final component. Missing ancestors are walked until one exists, then the remainder is rejoined
  * so a missing file can still be checked against the root.
  */
 async function locateLexicalPath(absolute: string): Promise<string> {
+  const path = nodePath();
   const fs = await nodeFs();
   const parent = path.dirname(absolute);
   const base = path.basename(absolute);
@@ -543,6 +697,7 @@ async function locateLexicalPath(absolute: string): Promise<string> {
 }
 
 async function locateExisting(target: string, fs: NodeFS): Promise<string> {
+  const path = nodePath();
   try {
     return await fs.promises.realpath(target);
   } catch (err) {

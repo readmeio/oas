@@ -3,7 +3,7 @@ import type { APIDocument, ErrorDetails, ParserOptions, ValidationResult, Warnin
 import { $RefParser, dereferenceInternal, MissingPointerError } from '@apidevtools/json-schema-ref-parser';
 
 import { isOpenAPI, isSwagger } from './lib/assertions.js';
-import { realSourcePath, resolveCallerBasePath } from './lib/file-root.js';
+import { hasNodeBuiltins, realSourcePath, resolveCallerBasePath } from './lib/file-root.js';
 import { stripOrphanedIds } from './repair.js';
 import { convertOptionsForParser, normalizeArguments, repairSchema } from './util.js';
 import { validateSchema } from './validators/schema.js';
@@ -15,8 +15,12 @@ export { readFileInsideRoot } from './lib/file-root.js';
 export type { ErrorDetails, ParserOptions, ValidationResult, WarningDetails };
 export type { APIDocument, OpenAPIDocument, SwaggerDocument } from './types.js';
 
+/**
+ * Whether the API source is a local file. A browser has no filesystem, so every string source is a
+ * URL there.
+ */
 function isFilesystemPathSource(api: unknown): api is string {
-  return typeof api === 'string' && !/^https?:\/\//i.test(api);
+  return typeof api === 'string' && !/^https?:\/\//i.test(api) && hasNodeBuiltins();
 }
 
 /**

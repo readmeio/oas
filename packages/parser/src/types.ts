@@ -206,8 +206,7 @@ export interface ParserOptions {
 
     /**
      * Directory that every filesystem `$ref` must resolve inside. Absolute paths, `file://` URLs,
-     * and `..` segments are allowed only when the real path stays in this directory. Symlinks are
-     * not followed.
+     * `..` segments, and symlinks are allowed only when the real path stays in this directory.
      *
      * When the API source is a filesystem path and this is omitted, the source file's directory is
      * used. An inline schema has no default: filesystem `$ref`s are rejected until this is set.
