@@ -156,6 +156,42 @@ export interface ParserRulesSwagger extends Record<string, 'error' | 'warning'> 
   'unknown-required-schema-property': 'error' | 'warning';
 }
 
+/**
+ * Filesystem `$ref` root options. `fileBase` can only be set together with `fileRoot`.
+ */
+type FileRootOptions =
+  | {
+      /**
+       * Directory that every filesystem `$ref` must resolve inside. Absolute paths, `file://` URLs,
+       * `..` segments, and symlinks are allowed only when the real path stays in this directory.
+       *
+       * When the API source is a filesystem path and this is omitted, the source file's directory
+       * is used. An inline schema has no default: filesystem `$ref`s are rejected until this is set.
+       *
+       * Relative `$ref`s on an inline schema resolve against this directory, or against `fileBase`
+       * when that is set.
+       */
+      fileRoot?: string;
+
+      /**
+       * File used as the base URL for relative `$ref`s when the schema is an inline object.
+       * Requires `fileRoot`.
+       */
+      fileBase?: never;
+    }
+  | {
+      /**
+       * Directory that every filesystem `$ref` must resolve inside. Required when `fileBase` is set.
+       */
+      fileRoot: string;
+
+      /**
+       * File used as the base URL for relative `$ref`s when the schema is an inline object.
+       * Ignored when the source is already a filesystem path or URL. Must stay inside `fileRoot`.
+       */
+      fileBase: string;
+    };
+
 export interface ParserOptions {
   dereference?: {
     /**
@@ -187,7 +223,7 @@ export interface ParserOptions {
     onDereference?(path: string, value: JSONSchemaObject, parent?: JSONSchemaObject, parentPropName?: string): void;
   };
 
-  resolve?: {
+  resolve?: FileRootOptions & {
     /**
      * Determines whether external $ref pointers will be resolved. If this option is disabled, then
      * external `$ref` pointers will simply be ignored.
@@ -203,25 +239,6 @@ export interface ParserOptions {
      * set to `false`, and the jail defaults to that file's directory.
      */
     file?: boolean;
-
-    /**
-     * Directory that every filesystem `$ref` must resolve inside. Absolute paths, `file://` URLs,
-     * `..` segments, and symlinks are allowed only when the real path stays in this directory.
-     *
-     * When the API source is a filesystem path and this is omitted, the source file's directory is
-     * used. An inline schema has no default: filesystem `$ref`s are rejected until this is set.
-     *
-     * Relative `$ref`s on an inline schema resolve against this directory (or against `fileBase`
-     * when that is set).
-     */
-    fileRoot?: string;
-
-    /**
-     * File used as the base URL for relative `$ref`s when the schema is an inline object.
-     * Ignored when the source is already a filesystem path or URL. Requires `fileRoot`, and must
-     * stay inside it.
-     */
-    fileBase?: string;
 
     http?: {
       /**

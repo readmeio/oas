@@ -1012,6 +1012,7 @@ describe('OASNormalize', () => {
       await expect(o.validate({ parser: { resolve: { fileRoot: '/' } } })).rejects.toThrow(
         /`parser.resolve.fileRoot` is not supported.*`pathsRoot`/,
       );
+      // @ts-expect-error -- the types require `fileRoot` with `fileBase`; this checks the runtime guard.
       await expect(o.validate({ parser: { resolve: { fileBase: '/api.json' } } })).rejects.toThrow(
         /`parser.resolve.fileBase` is not supported/,
       );
@@ -1161,6 +1162,7 @@ describe('OASNormalize', () => {
         /`parser.resolve.fileRoot` is not supported.*`pathsRoot`/,
       );
       expect(
+        // @ts-expect-error -- the types require `fileRoot` with `fileBase`; this checks the runtime guard.
         () => new OASNormalize({}, { enablePaths: true, parser: { resolve: { fileBase: '/specs/api.json' } } }),
       ).toThrow(/`parser.resolve.fileBase` is not supported/);
     });

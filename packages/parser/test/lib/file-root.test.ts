@@ -566,6 +566,7 @@ describe('filesystem `$ref` root', () => {
 
     await expect(
       bundle(definitionWithRef('./pet.json'), {
+        // @ts-expect-error -- the types require `fileRoot` with `fileBase`; this checks the runtime guard.
         resolve: { file: true, fileBase: path.join(root, 'api.json') },
       }),
     ).rejects.toThrow('`resolve.fileBase` requires `resolve.fileRoot` to be set.');
