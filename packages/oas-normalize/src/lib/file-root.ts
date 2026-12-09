@@ -22,9 +22,8 @@ export function assertPathsRoot(root: string): void {
 /**
  * Read the entry file only when its real path stays inside `root`.
  *
- * The read goes through the parser's sandboxed open, so the containment check and the read use
- * the same descriptor and a path swapped for a symlink in between is refused. The root path is
- * omitted from the error.
+ * The read goes through the parser's `readFileInsideRoot`, so the entry file gets the same checks as
+ * a `$ref`. The root path is omitted from the error.
  */
 export async function readEntryInsideRoot(entry: string, root: string): Promise<string> {
   try {

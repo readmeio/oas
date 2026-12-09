@@ -19,19 +19,10 @@ const EXTRA_DECODE: readonly (readonly [RegExp, string])[] = [
   [/%40/gi, '@'],
 ];
 
-/**
- * Linux `O_PATH`, which Node does not export. It opens a directory for lookups with only search
- * permission, where `O_RDONLY` would also need read permission. The value is the asm-generic one
- * every architecture Node supports on Linux uses.
- */
-const LINUX_O_PATH = 0o10000000;
-
 interface NodeFS {
   constants: {
-    O_DIRECTORY?: number;
     O_NOFOLLOW?: number;
     O_NONBLOCK?: number;
-    O_PATH?: number;
     O_RDONLY: number;
   };
   promises: {
@@ -40,7 +31,6 @@ interface NodeFS {
     readlink(path: PathLike): Promise<string>;
     realpath(path: PathLike): Promise<string>;
     stat(path: PathLike): Promise<Stats>;
-    stat(path: PathLike, opts: { bigint: true }): Promise<BigIntStats>;
   };
 }
 
@@ -271,20 +261,16 @@ export function createRootlessFileResolver(reason = 'filesystem references requi
 /**
  * Filesystem resolver that reads a file only when its real path stays inside `root`.
  *
- * A symlink is allowed when its target is inside the root: the path is `realpath`'d once, that
- * real path is checked against the root, and only the real path is opened. The open itself never
- * follows a symlink, so one swapped in after the check is refused. On Linux each path component is
- * opened from the previous directory descriptor through `/proc/self/fd`, and the opened
- * descriptor's kernel path is checked against the root before any bytes are read, so replacing a
- * directory with a symlink cannot redirect the read. Platforms without procfs (macOS, Windows) open the file with `O_NOFOLLOW` where available
- * and then confirm that the parent directory still realpaths inside the root and that the opened
- * descriptor is the same file (`dev` and `ino`) as the path that was checked. A process that can
- * rewrite directories inside the root while the read runs could still race that check; a `$ref`
- * on its own cannot.
+ * The path is checked against the root as written, then `realpath`'d and checked again, and only
+ * that real path is opened. A symlink is therefore allowed when its target is inside the root. The
+ * open does not follow a final symlink, is nonblocking so a named pipe cannot stall it, and is
+ * checked with `fstat` to be a regular file before any bytes are read.
  *
- * The final component is opened nonblocking and checked with `fstat` before any bytes are read, so
- * a named pipe cannot stall the open. The root directory is `realpath`'d on first read and reused
- * for every `$ref` in the document, including nested files and `$id` re-bases.
+ * This guards against `$ref`s written by an untrusted spec author. It does not guard against a
+ * local process that can rewrite directories inside the root between the check and the open.
+ *
+ * The root directory is `realpath`'d on first read and reused for every `$ref` in the document,
+ * including nested files and `$id` re-bases.
  */
 export function createSandboxedFileResolver(
   root: string,
@@ -445,11 +431,13 @@ async function readInsideRoot(
       throw outsideDirectory(label);
     }
 
-    const handle = (await canPinDirectories(fs))
-      ? await openThroughDescriptors(rootReal, located, fs)
-      : await openAndVerify(rootReal, located, fs);
-
+    const handle = await fs.promises.open(located, openFlags(fs));
     try {
+      const stat = await handle.stat();
+      if (!stat.isFile()) {
+        throw codedError('ENOTFILE', 'not a file');
+      }
+
       return await handle.readFile();
     } finally {
       await handle.close();
@@ -461,7 +449,7 @@ async function readInsideRoot(
 
 /**
  * Every failure becomes a `ResolverError` labelled with the `$ref`, matching the stock file
- * resolver. Internal `/proc/self/fd/...` paths are dropped from Node's messages.
+ * resolver.
  */
 async function toResolverError(
   err: unknown,
@@ -473,12 +461,8 @@ async function toResolverError(
     return err;
   }
 
-  if (isCode(err, 'EOUTSIDE')) {
-    return outsideDirectory(label);
-  }
-
-  // A symlink loop, a symlink swapped in after the containment check (refused by `O_NOFOLLOW`),
-  // and a file used as a directory fail with these codes.
+  // A dangling symlink (refused by `O_NOFOLLOW`), a symlink loop, and a file used as a directory
+  // fail with these codes.
   if (isCode(err, 'ELOOP') || isCode(err, 'ENOTDIR')) {
     return classifiedError(rootReal, absolute, label);
   }
@@ -488,8 +472,7 @@ async function toResolverError(
   }
 
   const message = err instanceof Error ? err.message : String(err);
-  const detail = message.replace(/,\s*\w+\s+'\/proc\/self\/fd\/[^']*'/g, '');
-  return new ResolverError(new Error(`Error opening file ${absolute}: ${detail}`), label);
+  return new ResolverError(new Error(`Error opening file ${absolute}: ${message}`), label);
 }
 
 /**
@@ -602,182 +585,13 @@ async function classifyComponents(
     current = next;
   }
 
-  // Every component resolved inside the root, so the open must have raced a change to the path.
+  // Every component resolved inside the root, so the path changed between the lookup and the open.
   return isInsideRoot(rootReal, current) ? 'changed' : 'outside';
 }
 
-let pinDirectories: Promise<boolean> | undefined;
-
-/**
- * Linux can open a path component from a directory descriptor via `/proc/self/fd`. That pins the
- * directory inode, so `O_NOFOLLOW` applies to every component and not only the final one.
- *
- * Only Linux (and Android) are trusted to have it: elsewhere `/proc/self/fd` is an ordinary path
- * (`C:\proc\self\fd` on Windows) that anyone could create.
- */
-function canPinDirectories(fs: NodeFS): Promise<boolean> {
-  if (process.platform !== 'linux' && process.platform !== 'android') {
-    return Promise.resolve(false);
-  }
-
-  pinDirectories ??= fs.promises.stat('/proc/self/fd').then(
-    stat => stat.isDirectory(),
-    () => false,
-  );
-  return pinDirectories;
-}
-
-/**
- * Open `located` by walking from `rootReal` through directory descriptors, then confirm the
- * kernel path of the result is inside the root.
- *
- * A symlink at any component fails closed, including one created after the containment check.
- * The final component uses `O_NONBLOCK` so a named pipe returns immediately and is rejected
- * by the file-type check instead of blocking the open.
- */
-async function openThroughDescriptors(rootReal: string, located: string, fs: NodeFS): Promise<FileHandle> {
-  const path = nodePath();
-  const relative = path.relative(rootReal, located);
-  const parts = relative === '' ? [] : relative.split(path.sep);
-  if (!isInsideRoot(rootReal, located) || parts.some(part => part === '' || part === '.' || part === '..')) {
-    throw codedError('ELOOP', 'outside');
-  }
-
-  let current: FileHandle | undefined;
-  try {
-    current = await fs.promises.open(rootReal, openFlags(fs, true));
-
-    for (const [index, part] of parts.entries()) {
-      const last = index === parts.length - 1;
-      // oxlint-disable-next-line no-await-in-loop -- the next component has to be opened from this directory descriptor
-      const next = await fs.promises.open(`/proc/self/fd/${current.fd}/${part}`, openFlags(fs, !last));
-      const previous = current;
-      current = next;
-      // oxlint-disable-next-line no-await-in-loop -- the previous descriptor is closed only after the child open succeeds
-      await previous.close();
-    }
-
-    await assertRegularFile(current);
-
-    const openedAt = await pathOfDescriptor(current.fd);
-    if (!openedAt || !isInsideRoot(rootReal, openedAt)) {
-      throw codedError('EOUTSIDE', 'outside');
-    }
-
-    const opened = current;
-    current = undefined;
-    return opened;
-  } finally {
-    await current?.close();
-  }
-}
-
-/**
- * Fallback for platforms without `/proc/self/fd`: open `located` by pathname without following a
- * final symlink, then check after the open that nothing moved. The parent directory has to
- * realpath to the same place `located` was built from, and the path has to name the same file
- * (`dev` and `ino`) as the opened descriptor, so a component swapped for a symlink before the open
- * is caught.
- */
-async function openAndVerify(rootReal: string, located: string, fs: NodeFS): Promise<FileHandle> {
-  const path = nodePath();
-  const handle = await fs.promises.open(located, openFlags(fs, false));
-
-  try {
-    const opened = await handle.stat({ bigint: true });
-    if (!opened.isFile()) {
-      throw codedError('ENOTFILE', 'not a file');
-    }
-
-    const parent = path.dirname(located);
-    const parentReal = await fs.promises.realpath(parent);
-    const linked = await fs.promises.lstat(located, { bigint: true });
-    if (
-      parentReal !== parent ||
-      !isInsideRoot(rootReal, parentReal) ||
-      linked.isSymbolicLink() ||
-      linked.dev !== opened.dev ||
-      linked.ino !== opened.ino
-    ) {
-      throw codedError('EOUTSIDE', 'outside');
-    }
-
-    return handle;
-  } catch (err) {
-    await handle.close();
-    throw err;
-  }
-}
-
-/**
- * Kernel path of an open descriptor. Only `/proc/self/fd` is trusted: it is the path the
- * kernel opened, after directory symlinks. A missing procfs, or a path that is no longer
- * linked, cannot be checked and must not be read.
- *
- * The kernel marks an unlinked file by appending ` (deleted)`, which a real file name can also
- * end with. The path is accepted only when it still names the same file (`dev` and `ino`) as the
- * descriptor.
- */
-export async function pathOfDescriptor(fd: number): Promise<string | undefined> {
-  const path = nodePath();
-  const fs = await nodeFs();
-  try {
-    const procPath = `/proc/self/fd/${fd}`;
-    const linked = await fs.promises.readlink(procPath);
-    if (!path.isAbsolute(linked)) {
-      return undefined;
-    }
-
-    const resolved = path.resolve(linked);
-    const [opened, named] = await Promise.all([
-      fs.promises.stat(procPath, { bigint: true }),
-      fs.promises.lstat(resolved, { bigint: true }),
-    ]);
-    if (opened.dev !== named.dev || opened.ino !== named.ino) {
-      return undefined;
-    }
-
-    return resolved;
-  } catch {
-    return undefined;
-  }
-}
-
-async function assertRegularFile(handle: FileHandle): Promise<void> {
-  const stat = await handle.stat();
-  if (!stat.isFile()) {
-    throw codedError('ENOTFILE', 'not a file');
-  }
-}
-
-function openFlags(fs: NodeFS, directory: boolean): number {
-  // oxlint-disable-next-line no-bitwise -- `O_RDONLY` and `O_NOFOLLOW` are open(2) flags.
-  let flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0);
-  if (directory) {
-    // oxlint-disable-next-line no-bitwise -- `O_DIRECTORY` and `O_PATH` are open(2) flags.
-    flags |= (fs.constants.O_DIRECTORY ?? 0) | directoryLookupFlag(fs);
-    return flags;
-  }
-
-  // oxlint-disable-next-line no-bitwise -- `O_NONBLOCK` keeps a named pipe from blocking the open.
-  flags |= fs.constants.O_NONBLOCK ?? 0;
-  return flags;
-}
-
-/**
- * `O_PATH` on Linux, so a directory the process can search but not list can still be walked. Only
- * directory descriptors use it; they are never read, only used as a `/proc/self/fd` base.
- */
-function directoryLookupFlag(fs: NodeFS): number {
-  if (fs.constants.O_PATH !== undefined) {
-    return fs.constants.O_PATH;
-  }
-
-  if (process.platform !== 'linux' || process.arch.startsWith('sparc')) {
-    return 0;
-  }
-
-  return LINUX_O_PATH;
+function openFlags(fs: NodeFS): number {
+  // oxlint-disable-next-line no-bitwise -- open(2) flags; `O_NONBLOCK` keeps a named pipe from blocking the open.
+  return fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0);
 }
 
 function codedError(code: string, message: string): Error {

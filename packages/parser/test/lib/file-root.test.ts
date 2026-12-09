@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { bundle, dereference, ResolverError, readFileInsideRoot } from '../../src/index.js';
-import { hasNodeBuiltins, isInsideRoot, pathOfDescriptor } from '../../src/lib/file-root.js';
+import { hasNodeBuiltins, isInsideRoot } from '../../src/lib/file-root.js';
 
 const secretContents = 'SECRET_CONTENT_12345';
 const directories: string[] = [];
@@ -332,17 +332,6 @@ describe('filesystem `$ref` root', () => {
     }
   });
 
-  it.skipIf(!fs.existsSync('/proc/self/fd'))('should read a file whose name ends in ` (deleted)`', async () => {
-    const root = makeDir('oas-file-root-');
-    const pet = { type: 'object', title: 'not deleted' };
-    fs.writeFileSync(path.join(root, 'old (deleted)'), JSON.stringify(pet));
-    const spec = writeSpec(root, './old%20(deleted)');
-
-    await expect(dereference(spec)).resolves.toMatchObject({
-      paths: { '/pets': { get: { responses: { '200': { content: { 'application/json': { schema: pet } } } } } } },
-    });
-  });
-
   it('should refuse a `$ref` outside the root without looking it up on the filesystem', async () => {
     const root = makeDir('oas-file-root-');
     const outside = makeDir('oas-file-root-outside-');
@@ -439,31 +428,6 @@ describe('filesystem `$ref` root', () => {
       vi.unstubAllGlobals();
     }
   });
-
-  it.skipIf(!fs.existsSync('/proc/self/fd'))(
-    'should resolve a descriptor opened through a directory symlink to its target',
-    async () => {
-      const root = makeDir('oas-file-root-');
-      const outside = makeDir('oas-file-root-outside-');
-      fs.writeFileSync(path.join(root, 'pet.json'), '{"inside":true}');
-      fs.writeFileSync(path.join(outside, 'secret.json'), '{"leak":true}');
-      fs.symlinkSync(outside, path.join(root, 'alias'));
-
-      const rootReal = await fs.promises.realpath(root);
-      const inside = await fs.promises.open(path.join(root, 'pet.json'), 'r');
-      const escaped = await fs.promises.open(path.join(root, 'alias', 'secret.json'), 'r');
-      try {
-        const insidePath = await pathOfDescriptor(inside.fd);
-        const escapedPath = await pathOfDescriptor(escaped.fd);
-
-        expect(insidePath && isInsideRoot(rootReal, insidePath)).toBe(true);
-        expect(escapedPath && isInsideRoot(rootReal, escapedPath)).toBe(false);
-      } finally {
-        await inside.close();
-        await escaped.close();
-      }
-    },
-  );
 
   it('should reject a named pipe inside the root without blocking', async () => {
     const root = makeDir('oas-file-root-');
