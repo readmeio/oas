@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 
 import { ResolverError } from '@readme/openapi-parser';
-import { readFileInsideRoot } from '@readme/openapi-parser/lib/files';
+import { OUTSIDE_ROOT_ERROR_CODE, readFileInsideRoot } from '@readme/openapi-parser/lib/files';
 
 /**
  * Throw when `pathsRoot` is missing or is not a directory.
@@ -30,7 +30,7 @@ export async function readEntryInsideRoot(entry: string, root: string): Promise<
   try {
     return (await readFileInsideRoot(entry, root)).toString();
   } catch (err) {
-    if (err instanceof ResolverError && /outside the allowed directory/i.test(err.message)) {
+    if (err instanceof ResolverError && err.ioErrorCode === OUTSIDE_ROOT_ERROR_CODE) {
       // oxlint-disable-next-line preserve-caught-error -- this package's `lib` setting has no `ErrorOptions`, and the cause adds nothing the message lacks.
       throw new Error(`File "${entry}" is outside the allowed directory.`);
     }

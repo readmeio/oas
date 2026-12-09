@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { bundle, dereference, ResolverError } from '../../src/index.js';
 import { hasNodeBuiltins, isInsideRoot } from '../../src/lib/file-root.js';
-import { readFileInsideRoot } from '../../src/lib/files.js';
+import { OUTSIDE_ROOT_ERROR_CODE, readFileInsideRoot } from '../../src/lib/files.js';
 
 const secretContents = 'SECRET_CONTENT_12345';
 const directories: string[] = [];
@@ -640,6 +640,27 @@ describe('filesystem `$ref` root', () => {
   });
 
   describe('readFileInsideRoot()', () => {
+    it('should describe a refused file as a file and tag it with a stable code', async () => {
+      const root = makeDir('oas-file-root-');
+      const outside = makeDir('oas-file-root-outside-');
+      const secret = path.join(outside, 'secret.json');
+      fs.writeFileSync(secret, JSON.stringify(secretContents));
+
+      const thrown = await readFileInsideRoot(secret, root).catch((err: unknown) => err);
+
+      expect(thrown).toBeInstanceOf(ResolverError);
+      expect(thrown).toMatchObject({ ioErrorCode: OUTSIDE_ROOT_ERROR_CODE });
+      expect(String(thrown)).toContain(`File "${secret}" is outside the allowed directory`);
+      expect(String(thrown)).not.toMatch(/\$ref pointer/);
+    });
+
+    it('should tag a refused `$ref` with the same code', async () => {
+      const root = makeDir('oas-file-root-');
+      const spec = writeSpec(root, '/etc/passwd');
+
+      await expect(dereference(spec)).rejects.toMatchObject({ ioErrorCode: OUTSIDE_ROOT_ERROR_CODE });
+    });
+
     it('should read a file inside the root and refuse one outside it', async () => {
       const root = makeDir('oas-file-root-');
       const outside = makeDir('oas-file-root-outside-');

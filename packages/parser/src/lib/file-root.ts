@@ -332,7 +332,7 @@ export function createSandboxedFileResolver(
  * `$ref` resolver applies. The caller chose `file`, so unlike a `$ref` it is `realpath`'d before
  * the root check: it may be a symlink from anywhere as long as its target is inside `root`.
  *
- * Throws a `ResolverError` whose message says "outside the allowed directory" when the file
+ * Throws a `ResolverError` with `ioErrorCode` set to `OUTSIDE_ROOT_ERROR_CODE` when the file
  * escapes `root`.
  */
 export async function readFileInsideRoot(file: string, root: string): Promise<Buffer> {
@@ -340,11 +340,11 @@ export async function readFileInsideRoot(file: string, root: string): Promise<Bu
   try {
     absolute = toRawPath(file);
   } catch {
-    throw outsideDirectory(file);
+    throw outsideDirectory(file, 'file');
   }
 
   if (absolute.includes('\0')) {
-    throw outsideDirectory(file);
+    throw outsideDirectory(file, 'file');
   }
 
   let rootReal: string;
@@ -362,7 +362,12 @@ export async function readFileInsideRoot(file: string, root: string): Promise<Bu
     // A missing file falls through to the read, which reports it.
   }
 
-  return readInsideRoot({ lexical: nodePath().resolve(root), real: rootReal }, real, file);
+  try {
+    return await readInsideRoot({ lexical: nodePath().resolve(root), real: rootReal }, real, file);
+  } catch (err) {
+    // The shared checks describe a `$ref`; this caller passed a file.
+    throw isOutsideRootError(err) ? outsideDirectory(file, 'file') : err;
+  }
 }
 
 /**
@@ -603,11 +608,23 @@ function refLabel(file: FileInfo): string {
   return file.reference && file.reference.length > 0 ? file.reference : file.url;
 }
 
-function outsideDirectory(ref: string): ResolverError {
-  return new ResolverError(
-    new Error(`Unable to resolve $ref pointer "${ref}": path is outside the allowed directory`),
-    ref,
-  );
+/**
+ * `ioErrorCode` of every `ResolverError` for a path outside the root, so callers can recognize it
+ * without matching on the message.
+ */
+export const OUTSIDE_ROOT_ERROR_CODE = 'EOUTSIDEROOT';
+
+function outsideDirectory(ref: string, kind: 'file' | 'ref' = 'ref'): ResolverError {
+  const message =
+    kind === 'file'
+      ? `File "${ref}" is outside the allowed directory`
+      : `Unable to resolve $ref pointer "${ref}": path is outside the allowed directory`;
+
+  return new ResolverError(codedError(OUTSIDE_ROOT_ERROR_CODE, message), ref);
+}
+
+function isOutsideRootError(err: unknown): boolean {
+  return err instanceof ResolverError && err.ioErrorCode === OUTSIDE_ROOT_ERROR_CODE;
 }
 
 function asDirectoryBase(root: string): string {

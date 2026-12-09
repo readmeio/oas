@@ -212,7 +212,12 @@ export default class OASNormalize {
       return;
     }
 
-    this.entryRealPath ??= fs.promises.realpath(entry).catch(() => entry);
+    // Only a successful lookup is kept: an entry file that is missing now may exist (or become a
+    // symlink) by the next call.
+    this.entryRealPath ??= fs.promises.realpath(entry).catch(() => {
+      this.entryRealPath = undefined;
+      return entry;
+    });
     return this.entryRealPath;
   }
 

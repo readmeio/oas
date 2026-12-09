@@ -263,6 +263,6 @@ const api = await bundle(spec, {
 });
 ```
 
-Absolute paths, `file://` URLs, `..` segments, and symlinks resolve only when the file's real path stays inside that directory. A symlink whose target is inside the directory is followed, and one that points outside it is refused. `resolve.fileBase` sets the base URL for relative `$ref`s on an inline schema; it has to stay inside `fileRoot`. An API source that is itself a symlink is read from its target, and the target's directory is the default root.
+Absolute paths, `file://` URLs, `..` segments, and symlinks resolve only when the file's real path stays inside that directory. A symlink whose target is inside the directory is followed, and one that points outside it is refused. `resolve.fileBase` sets the base URL for relative `$ref`s on an inline schema; it has to stay inside `fileRoot`. An API source that is itself a symlink is read from its target, and the target's directory is the default root. In a symlink farm such as Bazel runfiles, where each file links somewhere different, relative `$ref`s resolve next to the entry file's target, so set `fileRoot` to a directory that contains every link target.
 
 This protects against `$ref`s written by an untrusted spec author. It does not protect against a local process that can rewrite directories inside the root while a read is running: the path is checked and then opened, and a directory swapped for a symlink in between is not caught. Don't point `fileRoot` at a directory that untrusted users can write to.

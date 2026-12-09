@@ -1125,6 +1125,32 @@ describe('OASNormalize', () => {
       await expect(o.validate()).resolves.toMatchObject({ valid: true });
     });
 
+    it('should pick up a symlinked entry that appears after a failed first call', async () => {
+      const root = makeDir();
+      const link = path.join(root, 'openapi.json');
+      const o = new OASNormalize(link, { enablePaths: true });
+
+      await expect(o.bundle()).rejects.toThrow(/ENOENT|no such file/i);
+
+      fs.mkdirSync(path.join(root, 'v2'));
+      const target = path.join(root, 'v2', 'openapi.json');
+      fs.writeFileSync(
+        target,
+        JSON.stringify({
+          openapi: '3.0.3',
+          info: { title: 'Linked', version: '1.0.0' },
+          paths: {},
+          components: { schemas: { Pet: { $ref: './pet.json' } } },
+        }),
+      );
+      fs.writeFileSync(path.join(root, 'v2', 'pet.json'), JSON.stringify({ type: 'object', title: 'v2 pet' }));
+      fs.symlinkSync(target, link);
+
+      await expect(o.dereference()).resolves.toMatchObject({
+        components: { schemas: { Pet: { title: 'v2 pet' } } },
+      });
+    });
+
     it('should refuse `parser.resolve.fileRoot` and `parser.resolve.fileBase` in favor of `pathsRoot`', () => {
       expect(() => new OASNormalize({}, { enablePaths: true, parser: { resolve: { fileRoot: '/specs' } } })).toThrow(
         /`parser.resolve.fileRoot` is not supported.*`pathsRoot`/,
