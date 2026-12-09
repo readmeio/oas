@@ -176,6 +176,40 @@ export async function resolveCallerBasePath(
 }
 
 /**
+ * Reject a filesystem API source that sits outside an explicit `fileRoot`. The source is read by the
+ * same resolver as a `$ref`, which would otherwise describe it as a `$ref` pointer.
+ *
+ * Problems with the root itself, and sources that aren't local paths, are left for the resolver to
+ * report.
+ */
+export async function assertSourceInsideRoot(
+  source: string,
+  sourcePath: string,
+  options: { resolve?: { file?: unknown; fileRoot?: string } } | undefined,
+): Promise<void> {
+  const fileRoot = options?.resolve?.fileRoot;
+  const file = options?.resolve?.file;
+  // `false` disables file reads, and a custom resolver brings its own rules.
+  if (!fileRoot || file === false || (typeof file === 'object' && file !== null)) {
+    return;
+  }
+
+  let absolute: string;
+  let rootReal: string;
+  try {
+    absolute = toRawPath(sourcePath);
+    rootReal = await resolveRootDirectory(fileRoot);
+  } catch {
+    return;
+  }
+
+  // `sourcePath` is already a real path when the file exists, and absolute when it doesn't.
+  if (!isInsideRoot(rootReal, absolute) && !isInsideRoot(nodePath().resolve(fileRoot), absolute)) {
+    throw outsideDirectory(source, 'file');
+  }
+}
+
+/**
  * Copy of `options` with `resolve.fileRoot` and `resolve.fileBase` made absolute against the
  * current working directory. A value that cannot be converted (a `file://` URL with a remote host)
  * is left alone for the later checks to reject.
@@ -406,8 +440,7 @@ async function missingFileError(absolute: string, label: string, rootError: Erro
   try {
     await fs.promises.stat(absolute);
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    return new ResolverError(new Error(`Error opening file ${absolute}: ${message}`), label);
+    return fileError(absolute, errorMessage(err), errorCode(err) ?? 'ENOENT', label);
   }
 
   return new ResolverError(rootError, label);
@@ -437,9 +470,9 @@ async function readInsideRoot(
     let located: string;
     try {
       located = await locateRealPath(absolute);
-    } catch {
+    } catch (err) {
       // Node's message (`EACCES ... realpath`) would say whatever lies behind a symlink exists.
-      throw await classifiedError(rootReal, absolute, label);
+      throw await classifiedError(rootReal, absolute, label, errorCode(err));
     }
 
     if (!isInsideRoot(rootReal, located)) {
@@ -450,7 +483,9 @@ async function readInsideRoot(
     try {
       const stat = await handle.stat();
       if (!stat.isFile()) {
-        throw codedError('ENOTFILE', 'not a file');
+        // `EISDIR` is what the stock resolver reported for a directory. `ENOTFILE` covers anything
+        // else that isn't a regular file, such as a named pipe.
+        throw codedError(stat.isDirectory() ? 'EISDIR' : 'ENOTFILE', 'not a file');
       }
 
       return await handle.readFile();
@@ -479,36 +514,59 @@ async function toResolverError(
   // A dangling symlink (refused by `O_NOFOLLOW`), a symlink loop, and a file used as a directory
   // fail with these codes.
   if (isCode(err, 'ELOOP') || isCode(err, 'ENOTDIR')) {
-    return classifiedError(rootReal, absolute, label);
+    return classifiedError(rootReal, absolute, label, errorCode(err));
   }
 
-  if (isCode(err, 'ENOTFILE')) {
-    return new ResolverError(new Error(`Error opening file ${absolute}: not a file`), label);
+  if (isCode(err, 'EISDIR') || isCode(err, 'ENOTFILE')) {
+    return fileError(absolute, 'not a file', errorCode(err), label);
   }
 
-  const message = err instanceof Error ? err.message : String(err);
-  return new ResolverError(new Error(`Error opening file ${absolute}: ${message}`), label);
+  return fileError(absolute, errorMessage(err), errorCode(err), label);
 }
 
 /**
  * Error for a path whose lookup failed. Only a path that really leaves the root is reported as an
  * escape, and nothing outside the root is described.
  */
-async function classifiedError(rootReal: string, absolute: string, label: string): Promise<ResolverError> {
+async function classifiedError(
+  rootReal: string,
+  absolute: string,
+  label: string,
+  originalCode: string | undefined,
+): Promise<ResolverError> {
   const problem = await classifyComponents(rootReal, absolute);
   if (problem === 'outside') {
     return outsideDirectory(label);
   }
 
-  const reason = {
-    changed: 'the path changed while it was being read',
-    denied: 'permission denied',
-    loop: 'too many symbolic links',
-    missing: 'no such file or directory',
-    'not-directory': 'not a directory',
+  const [reason, code] = {
+    changed: ['the path changed while it was being read', originalCode],
+    denied: ['permission denied', 'EACCES'],
+    loop: ['too many symbolic links', 'ELOOP'],
+    missing: ['no such file or directory', 'ENOENT'],
+    'not-directory': ['not a directory', 'ENOTDIR'],
   }[problem];
 
-  return new ResolverError(new Error(`Error opening file ${absolute}: ${reason}`), label);
+  return fileError(absolute, reason, code, label);
+}
+
+/**
+ * `ResolverError` for a file that could not be read. `code` becomes the error's `ioErrorCode`,
+ * as it was with the stock file resolver, which passed Node's error through.
+ */
+function fileError(absolute: string, reason: string, code: string | undefined, label: string): ResolverError {
+  const message = `Error opening file ${absolute}: ${reason}`;
+  return new ResolverError(code ? codedError(code, message) : new Error(message), label);
+}
+
+function errorCode(err: unknown): string | undefined {
+  return typeof err === 'object' && err !== null && 'code' in err && typeof err.code === 'string'
+    ? err.code
+    : undefined;
+}
+
+function errorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err);
 }
 
 /**

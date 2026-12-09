@@ -427,7 +427,7 @@ describe('filesystem `$ref` root', () => {
     const open = vi.spyOn(fs.promises, 'open').mockImplementation(async (file, flags) => {
       const handle = await realOpen(file, flags);
       if (file === pipe) {
-        vi.spyOn(handle, 'stat').mockResolvedValue({ isFile: () => false } as fs.Stats);
+        vi.spyOn(handle, 'stat').mockResolvedValue({ isFile: () => false, isDirectory: () => false } as fs.Stats);
       }
 
       return handle;
@@ -435,6 +435,7 @@ describe('filesystem `$ref` root', () => {
 
     try {
       await expect(dereference(spec)).rejects.toThrow(/not a file/i);
+      await expect(dereference(spec)).rejects.toMatchObject({ ioErrorCode: 'ENOTFILE' });
 
       // Without `O_NONBLOCK`, opening a FIFO that has no writer never returns.
       const pipeOpen = open.mock.calls.find(([file]) => file === pipe);
@@ -452,6 +453,22 @@ describe('filesystem `$ref` root', () => {
     const spec = writeSpec(root, './missing/nested/pet.json');
 
     await expect(dereference(spec)).rejects.toThrow(/error opening file/i);
+  });
+
+  it('should keep the filesystem error code on a `$ref` that cannot be read', async () => {
+    const root = makeDir('oas-file-root-');
+    fs.mkdirSync(path.join(root, 'folder'));
+
+    // `ioErrorCode` is copied from the error's `code`, as it was with the stock file resolver.
+    await expect(dereference(writeSpec(root, './missing.json', 'a.json'))).rejects.toMatchObject({
+      ioErrorCode: 'ENOENT',
+    });
+    await expect(dereference(writeSpec(root, './missing/nested/pet.json', 'b.json'))).rejects.toMatchObject({
+      ioErrorCode: 'ENOENT',
+    });
+    await expect(dereference(writeSpec(root, './folder', 'c.json'))).rejects.toMatchObject({
+      ioErrorCode: 'EISDIR',
+    });
   });
 
   it('should reject a missing path whose nearest ancestor is outside the root', async () => {
@@ -692,6 +709,19 @@ describe('filesystem `$ref` root', () => {
       expect(thrown).toBeInstanceOf(ResolverError);
       expect(thrown).toMatchObject({ ioErrorCode: OUTSIDE_ROOT_ERROR_CODE });
       expect(String(thrown)).toContain(`File "${secret}" is outside the allowed directory`);
+      expect(String(thrown)).not.toMatch(/\$ref pointer/);
+    });
+
+    it('should describe a source file outside an explicit `fileRoot` as a file', async () => {
+      const root = makeDir('oas-file-root-');
+      const outside = makeDir('oas-file-root-outside-');
+      const spec = writeSpec(outside, './pet.json');
+
+      const thrown = await dereference(spec, { resolve: { fileRoot: root } }).catch((err: unknown) => err);
+
+      expect(thrown).toBeInstanceOf(ResolverError);
+      expect(thrown).toMatchObject({ ioErrorCode: OUTSIDE_ROOT_ERROR_CODE });
+      expect(String(thrown)).toContain(`File "${spec}" is outside the allowed directory`);
       expect(String(thrown)).not.toMatch(/\$ref pointer/);
     });
 

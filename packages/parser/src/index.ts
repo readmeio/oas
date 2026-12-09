@@ -3,7 +3,13 @@ import type { APIDocument, ErrorDetails, ParserOptions, ValidationResult, Warnin
 import { $RefParser, dereferenceInternal, MissingPointerError } from '@apidevtools/json-schema-ref-parser';
 
 import { isOpenAPI, isSwagger } from './lib/assertions.js';
-import { absoluteFileOptions, hasNodeBuiltins, realSourcePath, resolveCallerBasePath } from './lib/file-root.js';
+import {
+  absoluteFileOptions,
+  assertSourceInsideRoot,
+  hasNodeBuiltins,
+  realSourcePath,
+  resolveCallerBasePath,
+} from './lib/file-root.js';
 import { stripOrphanedIds } from './repair.js';
 import { convertOptionsForParser, normalizeArguments, repairSchema } from './util.js';
 import { validateSchema } from './validators/schema.js';
@@ -43,6 +49,10 @@ async function argumentsForParser<S extends APIDocument>(
   // A source that is itself a symlink is read from its target, and its directory is the default
   // root. The caller chose that path, so the link is not treated like a `$ref` symlink.
   const sourcePath = isFilesystemPathSource(api) ? await realSourcePath(api) : undefined;
+  if (sourcePath !== undefined) {
+    await assertSourceInsideRoot(api as string, sourcePath, options);
+  }
+
   const args = normalizeArguments<S>(sourcePath ?? api);
   const parserOptions = convertOptionsForParser(options, {
     allowFileResolution: sourcePath !== undefined,
@@ -59,7 +69,9 @@ async function argumentsForParser<S extends APIDocument>(
  * objects leaves those sources throwing a spurious "Missing $ref pointer" when an orphaned `$id`
  * re-scopes a document-root `#/…` pointer.
  *
- * The original source path is preserved so relative file and HTTP `$ref`s still resolve.
+ * A filesystem source is replaced with its absolute real path, so relative file `$ref`s resolve
+ * next to the file it points to. A URL source is kept as given, so relative HTTP `$ref`s still
+ * resolve against it.
  */
 async function parseAndStripOrphanedIds<S extends APIDocument>(
   api: S | string,

@@ -1167,6 +1167,12 @@ describe('OASNormalize', () => {
       ).toThrow(/`parser.resolve.fileBase` is not supported/);
     });
 
+    it('should refuse an empty `pathsRoot` instead of treating it as unset', () => {
+      expect(() => new OASNormalize({}, { enablePaths: true, pathsRoot: '' })).toThrow(
+        '`pathsRoot` cannot be an empty string. Use `.` for the working directory.',
+      );
+    });
+
     it('should reject from `load()`, not the constructor, when `pathsRoot` is missing or is not a directory', async () => {
       const missing = path.join(os.tmpdir(), 'oas-normalize-missing-root');
 

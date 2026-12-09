@@ -70,6 +70,13 @@ export default class OASNormalize {
     if (!this.opts.parser) this.opts.parser = {};
     if (!this.opts.parser.resolve) this.opts.parser.resolve = {};
     assertNoParserFileRoot(this.opts.parser.resolve);
+
+    // An empty string would otherwise be skipped as if `pathsRoot` were unset, and the default root
+    // used without a word.
+    if (this.opts.pathsRoot === '') {
+      throw new Error('`pathsRoot` cannot be an empty string. Use `.` for the working directory.');
+    }
+
     this.opts.parser.resolve = {
       ...this.opts.parser.resolve,
       file: Boolean(this.opts.enablePaths),
