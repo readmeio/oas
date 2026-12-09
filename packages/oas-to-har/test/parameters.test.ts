@@ -500,6 +500,34 @@ describe('parameter handling', () => {
   });
 
   describe('query', () => {
+    it.each([undefined, 'form'] as const)('should expand object query properties with style %s', async style => {
+      await assertQueryParams(
+        {
+          parameters: [
+            {
+              name: 'filter',
+              in: 'query',
+              ...(style ? { style } : {}),
+              schema: { type: 'object', properties: { role: { type: 'string' }, active: { type: 'boolean' } } },
+            },
+          ],
+        },
+        { query: { filter: { role: 'reader', active: true } } },
+        [
+          { name: 'role', value: 'reader' },
+          { name: 'active', value: 'true' },
+        ],
+      );
+    });
+
+    it('should keep an object query parameter together when explode is false', async () => {
+      await assertQueryParams(
+        { parameters: [{ name: 'filter', in: 'query', explode: false, schema: { type: 'object' } }] },
+        { query: { filter: { role: 'reader', active: true } } },
+        [{ name: 'filter', value: 'role,reader,active,true' }],
+      );
+    });
+
     it('should not add on empty unrequired values', async () => {
       await assertQueryParams({ parameters: [{ name: 'a', in: 'query' }] }, {}, []);
     });
