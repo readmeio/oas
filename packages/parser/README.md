@@ -250,7 +250,7 @@ console.log('API name: %s, Version: %s', api.info.title, api.info.version);
 
 ### Filesystem `$ref`s
 
-Filesystem `$ref`s, including `file://` URLs, are off unless you opt in with `resolve.file: true` or pass a filesystem path as the API source. They are confined to `resolve.fileRoot`. A filesystem-path source defaults that root to the file's directory. An inline schema has no default, so set `fileRoot` before any local `$ref` is read:
+Local `$ref`s, including `file://` URLs, are only resolved if you set `resolve.file: true` or pass a file path as the API definition. They can only read files inside `resolve.fileRoot`. If the API definition is a file path, `fileRoot` defaults to that file's directory. An inline definition has no default, so set `fileRoot` yourself:
 
 ```ts
 import { bundle } from '@readme/openapi-parser';
@@ -263,6 +263,10 @@ const api = await bundle(spec, {
 });
 ```
 
-Absolute paths, `file://` URLs, `..` segments, and symlinks resolve only when the file's real path stays inside that directory. A symlink whose target is inside the directory is followed, and one that points outside it is refused. `resolve.fileBase` sets the base URL for relative `$ref`s on an inline schema; it has to stay inside `fileRoot`. An API source that is itself a symlink is read from its target, and the target's directory is the default root. In a symlink farm such as Bazel runfiles, where each file links somewhere different, relative `$ref`s resolve next to the entry file's target, so set `fileRoot` to a directory that contains every link target.
+A `$ref` that points outside `fileRoot` is rejected, whether it's an absolute path, a `file://` URL, a `../` path or a symlink. A symlink whose target is inside `fileRoot` works.
 
-This protects against `$ref`s written by an untrusted spec author. It does not protect against a local process that can rewrite directories inside the root while a read is running: the path is checked and then opened, and a directory swapped for a symlink in between is not caught. Don't point `fileRoot` at a directory that untrusted users can write to.
+For an inline definition, `resolve.fileBase` sets the path that relative `$ref`s resolve from. It has to be inside `fileRoot`.
+
+If the API definition file is a symlink, it's read from its target and `fileRoot` defaults to the target's directory. In a symlink farm like Bazel runfiles, where files link into different directories, set `fileRoot` to a directory that contains all of the targets.
+
+`fileRoot` stops a `$ref` in an untrusted API definition from reading files outside of it. It doesn't stop another process from swapping a directory inside `fileRoot` for a symlink while a file is being read, so don't use a directory that untrusted users can write to.
