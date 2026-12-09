@@ -15,6 +15,10 @@
       "require": "./dist/lib/assertions.cjs",
       "import": "./dist/lib/assertions.js"
     },
+    "./lib/files": {
+      "require": "./dist/lib/files.cjs",
+      "import": "./dist/lib/files.js"
+    },
     "./lib/urls": {
       "require": "./dist/lib/urls.cjs",
       "import": "./dist/lib/urls.js"

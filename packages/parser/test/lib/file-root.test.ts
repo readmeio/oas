@@ -5,8 +5,9 @@ import { pathToFileURL } from 'node:url';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { bundle, dereference, ResolverError, readFileInsideRoot } from '../../src/index.js';
+import { bundle, dereference, ResolverError } from '../../src/index.js';
 import { hasNodeBuiltins, isInsideRoot } from '../../src/lib/file-root.js';
+import { readFileInsideRoot } from '../../src/lib/files.js';
 
 const secretContents = 'SECRET_CONTENT_12345';
 const directories: string[] = [];

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 
-import { ResolverError, readFileInsideRoot } from '@readme/openapi-parser';
+import { ResolverError } from '@readme/openapi-parser';
+import { readFileInsideRoot } from '@readme/openapi-parser/lib/files';
 
 /**
  * Throw when `pathsRoot` is missing or is not a directory.

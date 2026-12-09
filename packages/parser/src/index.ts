@@ -11,7 +11,6 @@ import { validateSpec, validateSpecPreSchema } from './validators/spec.js';
 
 export { MissingPointerError };
 export { ResolverError } from '@apidevtools/json-schema-ref-parser';
-export { readFileInsideRoot } from './lib/file-root.js';
 export type { ErrorDetails, ParserOptions, ValidationResult, WarningDetails };
 export type { APIDocument, OpenAPIDocument, SwaggerDocument } from './types.js';
 
