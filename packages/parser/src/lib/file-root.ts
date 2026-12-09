@@ -336,14 +336,15 @@ export function createSandboxedFileResolver(
         throw new ResolverError(err as Error, label);
       }
 
-      return readInsideRoot(rootReal, absolute, label);
+      return readInsideRoot({ lexical: absoluteRoot, real: rootReal }, absolute, label);
     },
   };
 }
 
 /**
  * Read `file` only when its real path stays inside `root`, with the same checks the sandboxed
- * `$ref` resolver applies, so `file` may be a symlink as long as its target is inside `root`.
+ * `$ref` resolver applies. The caller chose `file`, so unlike a `$ref` it is `realpath`'d before
+ * the root check: it may be a symlink from anywhere as long as its target is inside `root`.
  *
  * Throws a `ResolverError` whose message says "outside the allowed directory" when the file
  * escapes `root`.
@@ -367,7 +368,15 @@ export async function readFileInsideRoot(file: string, root: string): Promise<Bu
     throw new ResolverError(err as Error, file);
   }
 
-  return readInsideRoot(rootReal, absolute, file);
+  const fs = await nodeFs();
+  let real = absolute;
+  try {
+    real = await fs.promises.realpath(absolute);
+  } catch {
+    // A missing file falls through to the read, which reports it.
+  }
+
+  return readInsideRoot({ lexical: nodePath().resolve(root), real: rootReal }, real, file);
 }
 
 /**
@@ -403,11 +412,35 @@ async function missingFileError(absolute: string, label: string, rootError: Erro
   return new ResolverError(rootError, label);
 }
 
-async function readInsideRoot(rootReal: string, absolute: string, label: string): Promise<Buffer> {
+/**
+ * Read `absolute` when it stays inside the root.
+ *
+ * The path is checked against the root as written before the filesystem is touched, so a `$ref`
+ * outside the root (including a Windows UNC path, which would reach a remote host) is refused
+ * without a `realpath` or `lstat` on it. `root.lexical` is the root as configured and `root.real`
+ * its real path; a path under either passes, since macOS's `/tmp` and similar make them differ.
+ */
+async function readInsideRoot(
+  root: { lexical: string; real: string },
+  absolute: string,
+  label: string,
+): Promise<Buffer> {
   const fs = await nodeFs();
+  const rootReal = root.real;
+
+  if (!isInsideRoot(rootReal, absolute) && !isInsideRoot(root.lexical, absolute)) {
+    throw outsideDirectory(label);
+  }
 
   try {
-    const located = await locateRealPath(absolute);
+    let located: string;
+    try {
+      located = await locateRealPath(absolute);
+    } catch {
+      // Node's message (`EACCES ... realpath`) would say whatever lies behind a symlink exists.
+      throw await classifiedError(rootReal, absolute, label);
+    }
+
     if (!isInsideRoot(rootReal, located)) {
       throw outsideDirectory(label);
     }
@@ -445,22 +478,9 @@ async function toResolverError(
   }
 
   // A symlink loop, a symlink swapped in after the containment check (refused by `O_NOFOLLOW`),
-  // and a file used as a directory fail with these codes. Only a path that really leaves the root is
-  // reported as an escape.
+  // and a file used as a directory fail with these codes.
   if (isCode(err, 'ELOOP') || isCode(err, 'ENOTDIR')) {
-    const problem = await classifyComponents(rootReal, absolute);
-    if (problem === 'outside') {
-      return outsideDirectory(label);
-    }
-
-    const reason = {
-      changed: 'the path changed while it was being read',
-      loop: 'too many symbolic links',
-      missing: 'no such file or directory',
-      'not-directory': 'not a directory',
-    }[problem];
-
-    return new ResolverError(new Error(`Error opening file ${absolute}: ${reason}`), label);
+    return classifiedError(rootReal, absolute, label);
   }
 
   if (isCode(err, 'ENOTFILE')) {
@@ -473,6 +493,27 @@ async function toResolverError(
 }
 
 /**
+ * Error for a path whose lookup failed. Only a path that really leaves the root is reported as an
+ * escape, and nothing outside the root is described.
+ */
+async function classifiedError(rootReal: string, absolute: string, label: string): Promise<ResolverError> {
+  const problem = await classifyComponents(rootReal, absolute);
+  if (problem === 'outside') {
+    return outsideDirectory(label);
+  }
+
+  const reason = {
+    changed: 'the path changed while it was being read',
+    denied: 'permission denied',
+    loop: 'too many symbolic links',
+    missing: 'no such file or directory',
+    'not-directory': 'not a directory',
+  }[problem];
+
+  return new ResolverError(new Error(`Error opening file ${absolute}: ${reason}`), label);
+}
+
+/**
  * Walk `absolute` one component at a time and report why an open that failed with `ELOOP` or
  * `ENOTDIR` failed. Symlinks are followed only while their targets stay inside the root, or above
  * it (such as macOS's `/tmp`) on the way down to it. Anything that cannot be confirmed to stay
@@ -481,7 +522,7 @@ async function toResolverError(
 async function classifyComponents(
   rootReal: string,
   absolute: string,
-): Promise<'changed' | 'loop' | 'missing' | 'not-directory' | 'outside'> {
+): Promise<'changed' | 'denied' | 'loop' | 'missing' | 'not-directory' | 'outside'> {
   const path = nodePath();
   const fs = await nodeFs();
 
@@ -498,7 +539,19 @@ async function classifyComponents(
       // oxlint-disable-next-line no-await-in-loop -- each component is checked in order
       stat = await fs.promises.lstat(next, { bigint: true });
     } catch (err) {
-      return inside && isCode(err, 'ENOTDIR') ? 'not-directory' : 'outside';
+      if (!inside) {
+        return 'outside';
+      }
+
+      if (isCode(err, 'ENOTDIR')) {
+        return 'not-directory';
+      }
+
+      if (isEnoent(err)) {
+        return 'missing';
+      }
+
+      return isCode(err, 'EACCES') || isCode(err, 'EPERM') ? 'denied' : 'outside';
     }
 
     if (stat.isSymbolicLink()) {
@@ -513,6 +566,11 @@ async function classifyComponents(
 
         if (isCode(err, 'ELOOP')) {
           return 'loop';
+        }
+
+        if (isCode(err, 'EACCES') || isCode(err, 'EPERM')) {
+          // The link's target may be outside the root; its permissions are not reported.
+          return 'outside';
         }
 
         // A dangling link whose target would be inside the root is a missing file, not an escape.
@@ -553,8 +611,15 @@ let pinDirectories: Promise<boolean> | undefined;
 /**
  * Linux can open a path component from a directory descriptor via `/proc/self/fd`. That pins the
  * directory inode, so `O_NOFOLLOW` applies to every component and not only the final one.
+ *
+ * Only Linux (and Android) are trusted to have it: elsewhere `/proc/self/fd` is an ordinary path
+ * (`C:\proc\self\fd` on Windows) that anyone could create.
  */
 function canPinDirectories(fs: NodeFS): Promise<boolean> {
+  if (process.platform !== 'linux' && process.platform !== 'android') {
+    return Promise.resolve(false);
+  }
+
   pinDirectories ??= fs.promises.stat('/proc/self/fd').then(
     stat => stat.isDirectory(),
     () => false,

@@ -343,6 +343,79 @@ describe('filesystem `$ref` root', () => {
     });
   });
 
+  it('should refuse a `$ref` outside the root without looking it up on the filesystem', async () => {
+    const root = makeDir('oas-file-root-');
+    const outside = makeDir('oas-file-root-outside-');
+    const target = path.join(outside, 'secret.json');
+    fs.writeFileSync(target, JSON.stringify(secretContents));
+
+    const realpath = vi.spyOn(fs.promises, 'realpath');
+    const lstat = vi.spyOn(fs.promises, 'lstat');
+    try {
+      await expect(bundle(definitionWithRef(target), { resolve: { file: true, fileRoot: root } })).rejects.toThrow(
+        /outside the allowed directory/i,
+      );
+
+      const touched = [...realpath.mock.calls, ...lstat.mock.calls].map(([called]) => String(called));
+
+      expect(touched.filter(called => called.startsWith(outside))).toStrictEqual([]);
+    } finally {
+      realpath.mockRestore();
+      lstat.mockRestore();
+    }
+  });
+
+  it.skipIf(process.getuid?.() === 0)(
+    'should not reveal whether a path behind an in-root symlink exists or is protected',
+    async () => {
+      const root = makeDir('oas-file-root-');
+      const outside = makeDir('oas-file-root-outside-');
+      const locked = path.join(outside, 'locked');
+      fs.mkdirSync(locked);
+      fs.writeFileSync(path.join(locked, 'secret.json'), JSON.stringify(secretContents));
+      fs.chmodSync(locked, 0o000);
+      fs.symlinkSync(outside, path.join(root, 'alias'));
+
+      try {
+        const errors: string[] = [];
+        for (const ref of ['./alias/locked/secret.json', './alias/missing/secret.json']) {
+          const spec = writeSpec(root, ref);
+          // oxlint-disable-next-line no-await-in-loop -- each `$ref` is a separate case
+          errors.push(String(await dereference(spec).catch((err: unknown) => err)));
+        }
+
+        for (const message of errors) {
+          expect(message).toMatch(/outside the allowed directory/i);
+          expect(message).not.toMatch(/EACCES|permission denied/i);
+        }
+      } finally {
+        fs.chmodSync(locked, 0o755);
+      }
+    },
+  );
+
+  it.skipIf(process.getuid?.() === 0)(
+    'should report a protected directory inside the root as permission denied',
+    async () => {
+      const root = makeDir('oas-file-root-');
+      const locked = path.join(root, 'locked');
+      fs.mkdirSync(locked);
+      fs.writeFileSync(path.join(locked, 'pet.json'), '{}');
+      fs.chmodSync(locked, 0o000);
+      const spec = writeSpec(root, './locked/pet.json');
+
+      try {
+        const thrown = await dereference(spec).catch((err: unknown) => err);
+
+        expect(thrown).toBeInstanceOf(ResolverError);
+        expect(String(thrown)).toMatch(/permission denied/i);
+        expect(String(thrown)).not.toMatch(/outside the allowed directory/i);
+      } finally {
+        fs.chmodSync(locked, 0o755);
+      }
+    },
+  );
+
   it('should report a symlink loop inside the root as an open error', async () => {
     const root = makeDir('oas-file-root-');
     fs.symlinkSync('./b.json', path.join(root, 'a.json'));
