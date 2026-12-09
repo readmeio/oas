@@ -13,9 +13,6 @@ jobs:
       fail-fast: false
       matrix:
         node-version:
-          # see the following:
-          # https://github.com/actions/setup-node?tab=readme-ov-file#supported-version-syntax
-          # https://github.com/nvm-sh/nvm/issues/1998#issuecomment-594958684
           # 22.19.0 is the oldest version our `engines` fields allow.
           - 22.19.0
           - lts/-1
