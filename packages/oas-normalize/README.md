@@ -192,18 +192,25 @@ For security reasons, you need to opt into allowing fetching by a local path. To
 const oas = new OASNormalize('./petstore.json', { enablePaths: true });
 ```
 
-Filesystem `$ref` pointers are confined to a root directory. For a local file, that root is the file's directory, so `./pet.json` next to the entry file still resolves and `/etc/passwd`, `file:///etc/passwd`, and `../` that leave the directory do not. Set `pathsRoot` to choose a different directory, which is also required before an inline definition, string, buffer, or URL can read any local `$ref`:
+Local `$ref`s can only read files inside a root directory. If you pass a file path, the root is that file's directory, so `./pet.json` next to it works but `../`, `/etc/passwd` and `file:///etc/passwd` don't. To use a different directory, set `pathsRoot`. For example, if `./specs/v1/petstore.json` has `$ref`s into `./specs/shared/`:
 
 ```ts
-const oas = new OASNormalize('./specs/petstore.json', {
+const oas = new OASNormalize('./specs/v1/petstore.json', {
   enablePaths: true,
   pathsRoot: './specs',
 });
 ```
 
-The entry file has to stay inside `pathsRoot`. It may be a symlink when its target is inside the directory, and it is read with the same checks as a `$ref`. `pathsRoot` is resolved against the working directory when the instance is constructed, so a later `chdir` does not move it. A missing or non-directory `pathsRoot` makes `load()`, `validate()` and the other async methods reject. A symlink `$ref` is followed only when its target is inside `pathsRoot`. These checks guard against `$ref`s in an untrusted definition, not against another process rewriting `pathsRoot` while a read is running, so don't point it at a directory untrusted users can write to.
+You also need `pathsRoot` if you pass an object, string, buffer or URL that has local `$ref`s.
 
-`oas-normalize` sets the parser's `resolve.fileRoot` and `resolve.fileBase` itself, so passing either through `parser.resolve` throws from the constructor. Use `pathsRoot` instead. Passing them to the deprecated `validate({ parser })` makes it reject with the same error.
+A few things to know about `pathsRoot`:
+
+- The file you pass in has to be inside it. That file can be a symlink, as long as its target is inside `pathsRoot`. The same goes for a `$ref` that points to a symlink.
+- It's resolved against the working directory when you create the instance, so a later `chdir` doesn't change it.
+- If it doesn't exist or isn't a directory, `load()`, `validate()` and the other async methods reject. An empty string throws right away.
+- It stops a `$ref` in an untrusted API definition from reading files outside of it. It doesn't stop another process from changing files inside it while they're being read, so don't use a directory that untrusted users can write to.
+
+`oas-normalize` sets the parser's `resolve.fileRoot` and `resolve.fileBase` options itself, so passing either one in `parser.resolve` throws an error. Use `pathsRoot` instead. The same goes for the deprecated `validate({ parser })` option.
 
 ##### Colorized errors
 
