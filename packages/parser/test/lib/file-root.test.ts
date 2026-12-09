@@ -333,6 +333,35 @@ describe('filesystem `$ref` root', () => {
     }
   });
 
+  it('should read the source named at call time when the working directory changes right after', async () => {
+    const first = makeDir('oas-file-root-first-');
+    const second = makeDir('oas-file-root-second-');
+    for (const [dir, title] of [
+      [first, 'first'],
+      [second, 'second'],
+    ] as const) {
+      fs.writeFileSync(path.join(dir, 'pet.json'), JSON.stringify({ type: 'object', title }));
+      writeSpec(dir, './pet.json');
+    }
+
+    const original = process.cwd();
+    process.chdir(first);
+    try {
+      const pending = dereference('./openapi.json');
+      process.chdir(second);
+
+      await expect(pending).resolves.toMatchObject({
+        paths: {
+          '/pets': {
+            get: { responses: { '200': { content: { 'application/json': { schema: { title: 'first' } } } } } },
+          },
+        },
+      });
+    } finally {
+      process.chdir(original);
+    }
+  });
+
   it('should refuse a `$ref` outside the root without looking it up on the filesystem', async () => {
     const root = makeDir('oas-file-root-');
     const outside = makeDir('oas-file-root-outside-');

@@ -372,18 +372,29 @@ export async function readFileInsideRoot(file: string, root: string): Promise<Bu
 
 /**
  * Real path of a filesystem API source, so a source that is itself a symlink is read from (and
- * jailed to the directory of) its target. Anything that cannot be resolved is returned unchanged.
+ * jailed to the directory of) its target. A path that can't be resolved (a missing file) is still
+ * returned absolute; a `file://` URL that can't be converted is returned unchanged.
  */
 export async function realSourcePath(source: string): Promise<string> {
   if (!isFilesystemReference(source)) {
     return source;
   }
 
+  // Made absolute before the first `await`, so a `chdir` while the lookup runs can't change which
+  // file is read or which directory becomes the default root.
+  let absolute: string;
+  try {
+    absolute = toRawPath(source);
+  } catch {
+    // A `file://` URL with a remote host; the resolver reports it.
+    return source;
+  }
+
   try {
     const fs = await nodeFs();
-    return await fs.promises.realpath(toRawPath(source));
+    return await fs.promises.realpath(absolute);
   } catch {
-    return source;
+    return absolute;
   }
 }
 
