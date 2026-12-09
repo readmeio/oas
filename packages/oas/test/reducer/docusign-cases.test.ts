@@ -127,6 +127,7 @@ describe('reducer (docusign circular refs)', () => {
       await expect(reduced).toBeAValidOpenAPIDefinition();
 
       const analyzerResult = await analyzer(structuredClone(reduced), ['circularRefs']);
+
       expect(analyzerResult.circularRefs).toStrictEqual({
         present: false,
         locations: [
@@ -174,6 +175,7 @@ describe('reducer (docusign circular refs)', () => {
       await expect(reduced).toBeAValidOpenAPIDefinition();
 
       const analyzerResult = await analyzer(structuredClone(reduced), ['circularRefs']);
+
       expect(analyzerResult.circularRefs).toStrictEqual({
         present: true,
         locations: [

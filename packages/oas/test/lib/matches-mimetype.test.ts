@@ -15,9 +15,18 @@ describe('#json', () => {
     ['text/json'],
     ['text/x-json'],
     ['application/vnd.github.v3.star+json'],
+    ['application/json; charset=utf-8'],
+    ['Application/JSON'],
   ])('should recognize `%s`', contentType => {
     expect(matchesMimeType.json(contentType)).toBe(true);
   });
+
+  it.each([['application/jsonpath'], ['application/json-seq'], ['text/plain']])(
+    'should not recognize `%s`',
+    contentType => {
+      expect(matchesMimeType.json(contentType)).toBe(false);
+    },
+  );
 });
 
 describe('#multipart', () => {

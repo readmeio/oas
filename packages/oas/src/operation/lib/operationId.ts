@@ -13,6 +13,17 @@ export interface OperationIDGeneratorOptions {
   camelCase?: boolean;
 
   /**
+   * Generate an operation ID with your own rules when one isn't present. The function receives
+   * the path, method, and operation schema, and whatever it returns is used as the operation ID.
+   * If it returns an empty string, the default generation is used instead.
+   *
+   * An `operationId` that is already present in the schema is always respected, so this is only
+   * called for operations that don't have one. When this is set it takes precedence over
+   * `camelCase` and `friendlyCase`.
+   */
+  customGenerator?: (path: string, method: string, operation: OperationObject) => string;
+
+  /**
    * Generate a human-friendly, but still camelCase, operation ID when one isn't present. The
    * difference between this and `camelCase` is that this also ensure that consecutive words are
    * not present in the resulting ID. For example, for the endpoint `/candidate/{candidate}` will
@@ -56,6 +67,14 @@ export function getOperationId(
   }
 
   const operationIdExists = hasOperationId(operation);
+
+  if (!operationIdExists && opts?.customGenerator) {
+    const customOperationId = opts.customGenerator(path, method, operation);
+    if (customOperationId.length) {
+      return customOperationId;
+    }
+  }
+
   let operationId: string;
   if (operationIdExists) {
     // `operationId` has already been guaranteed to be a truthy string by `hasOperationId()`.

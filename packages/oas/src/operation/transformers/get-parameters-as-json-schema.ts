@@ -10,6 +10,7 @@ import { getParameterContentType } from '../../lib/get-parameter-content-type.js
 import { isPrimitive } from '../../lib/helpers.js';
 import { mediaTypeSchema, resolveMediaType } from '../../lib/media-type.js';
 import { getSchemaVersionString, toJSONSchema } from '../../lib/openapi-to-json-schema.js';
+import { allowMetadataKeys, findQuerystringParameter } from '../../lib/querystring-parameter.js';
 import {
   collectRefsInSchema,
   dereferenceRef,
@@ -37,6 +38,17 @@ function isReservedHeaderParameter(param: ParameterObject, hasSecurity: boolean)
   if (RESERVED_HEADER_PARAMETERS.has(name)) return true;
 
   return hasSecurity && name === 'authorization';
+}
+
+/**
+ * Parameter descriptions don't exist in the parameter's schema so `toJSONSchema` never sees them.
+ */
+function withDescription(schema: SchemaObject, param: ParameterObject): SchemaObject {
+  if (param.description && !isPrimitive(schema)) {
+    schema.description = param.description;
+  }
+
+  return schema;
 }
 
 /**
@@ -196,89 +208,126 @@ export function getParametersAsJSONSchema(
     };
   }
 
+  /**
+   * The schema a parameter describes its value with: `schema`, or the schema of its preferred
+   * `content` media type.
+   */
+  function parameterSourceSchema(param: ParameterObject): SchemaObject | undefined {
+    if (param.schema && typeof param.schema === 'object') {
+      return schemaObject(cloneObject(param.schema));
+    }
+
+    const contentType = param.content ? getParameterContentType(Object.keys(param.content)) : undefined;
+    const mediaType = contentType ? resolveMediaType(param.content?.[contentType], operation.api) : undefined;
+    const schema = mediaType && mediaTypeSchema(mediaType);
+    return schema && typeof schema === 'object' ? schemaObject(cloneObject(schema)) : undefined;
+  }
+
+  /**
+   * Convert a parameter's source schema (see `parameterSourceSchema`) to JSON Schema, or return
+   * undefined when there is none. `location` is the JSON Pointer where defaults are read from.
+   */
+  function parameterSchema(
+    param: ParameterObject,
+    schema: SchemaObject | undefined,
+    group: string,
+    location: string,
+  ): SchemaObject | undefined {
+    if (!schema) {
+      return undefined;
+    }
+
+    if (param.example !== undefined) {
+      // `example` can be present outside of the `schema` block so if it's there we should pull it
+      // in so it can be handled and returned if it's valid.
+      schema.example = param.example;
+    } else if (param.examples) {
+      // `examples` isn't actually supported here in OAS 3.0, but we might as well support it
+      // because `examples` is JSON Schema and that's fully supported in OAS 3.1.
+      schema.examples = param.examples;
+    }
+
+    if (param.deprecated) schema.deprecated = param.deprecated;
+
+    const converted = toJSONSchema(schema, {
+      ...baseSchemaOptions,
+      usedSchemas: usedSchemasForSchemaGroup(group),
+      currentLocation: location,
+      refLogger: ref => refLoggerForSchemaGroup(group).add(ref),
+    });
+
+    return isPrimitive(converted) ? converted : { ...converted };
+  }
+
+  /**
+   * An OpenAPI 3.2 form-urlencoded `querystring` parameter is the query object itself: its content
+   * schema becomes the `query` group as-is and its `name` is never a property.
+   *
+   * When the groups are merged into `metadata`, `otherKeys` (the path, header, and cookie parameter
+   * names) are allowed through any key restriction the query object has; see `allowMetadataKeys`.
+   */
+  function transformQuerystring(param: ParameterObject, otherKeys: string[]): SchemaWrapper | null {
+    const source = parameterSourceSchema(param);
+    const schema = parameterSchema(
+      param,
+      source && opts?.mergeIntoBodyAndMetadata ? allowMetadataKeys(source, otherKeys, api) : source,
+      'query',
+      '',
+    );
+
+    // As with request bodies, an empty schema isn't worth returning.
+    if (!schema || isPrimitive(schema) || !Object.keys(schema).length) {
+      return null;
+    }
+
+    return {
+      type: 'query',
+      label: types.query,
+      schema: withDescription({ ...schema, $schema: getSchemaVersionString(schema, api) }, param),
+    };
+  }
+
   function transformParameters(): SchemaWrapper[] {
     const operationParams = operation.getParameters();
+    const querystring = findQuerystringParameter(api, operationParams);
     const hasSecurity = operation.getSecurity().length > 0;
+
+    // A `querystring` that is not form-urlencoded has one value (the whole query string), so it is
+    // a single query parameter named after it. A form-urlencoded one is handled below.
+    const parametersByType = new Map<string, ParameterObject[]>();
+    for (const param of operationParams) {
+      if (isReservedHeaderParameter(param, hasSecurity)) {
+        continue;
+      }
+
+      const type = querystring && !querystring.form && param === querystring.parameter ? 'query' : param.in;
+      const parameters = parametersByType.get(type) ?? [];
+      parameters.push(param);
+      parametersByType.set(type, parameters);
+    }
 
     const transformed = Object.keys(types)
       .map(type => {
+        if (type === 'query' && querystring?.form) {
+          // Every other group's keys sit next to the query object's in a merged `metadata` schema.
+          const otherKeys = Object.keys(types)
+            .filter(other => other !== 'query')
+            .flatMap(other => parametersByType.get(other) ?? [])
+            .map(param => param.name);
+
+          return transformQuerystring(querystring.parameter, otherKeys);
+        }
+
         const required: string[] = [];
 
-        const parameters = operationParams.filter(param => {
-          return param.in === type && !isReservedHeaderParameter(param, hasSecurity);
-        });
+        const parameters = parametersByType.get(type) ?? [];
         if (parameters.length === 0) {
           return null;
         }
 
         const properties = parameters.reduce((prev: Record<string, SchemaObject>, current: ParameterObject) => {
-          let schema: SchemaObject = {};
-          if (current.schema && typeof current.schema === 'object') {
-            const currentSchema = schemaObject(cloneObject(current.schema));
-
-            if (current.example !== undefined) {
-              // `example` can be present outside of the `schema` block so if it's there we should
-              // pull it in so it can be handled and returned if it's valid.
-              currentSchema.example = current.example;
-            } else if (current.examples) {
-              // `examples` isn't actually supported here in OAS 3.0, but we might as well support
-              // it because `examples` is JSON Schema and that's fully supported in OAS 3.1.
-              currentSchema.examples = current.examples;
-            }
-
-            if (current.deprecated) currentSchema.deprecated = current.deprecated;
-
-            const interimSchema = toJSONSchema(currentSchema, {
-              ...baseSchemaOptions,
-              usedSchemas: usedSchemasForSchemaGroup(type),
-              currentLocation: `/${current.name}`,
-              refLogger: ref => refLoggerForSchemaGroup(type).add(ref),
-            });
-
-            schema = isPrimitive(interimSchema) ? interimSchema : { ...interimSchema };
-          } else if (current.content) {
-            const contentKeys = Object.keys(current.content);
-            if (contentKeys.length) {
-              const contentType = getParameterContentType(contentKeys);
-              const mediaType = contentType ? resolveMediaType(current.content[contentType], operation.api) : undefined;
-              const mediaSchema = mediaType && mediaTypeSchema(mediaType);
-              if (mediaSchema && typeof mediaSchema === 'object') {
-                const currentSchema = schemaObject(cloneObject(mediaSchema));
-
-                if (current.example !== undefined) {
-                  // `example` can be present outside of the `schema` block so if it's there we
-                  // should pull it in so it can be handled and returned if it's valid.
-                  currentSchema.example = current.example;
-                } else if (current.examples) {
-                  // `examples` isn't actually supported here in OAS 3.0, but we might as well
-                  // support it because `examples` is JSON Schema and that's fully supported in OAS
-                  // 3.1.
-                  currentSchema.examples = current.examples;
-                }
-
-                if (current.deprecated) currentSchema.deprecated = current.deprecated;
-
-                const interimSchema = toJSONSchema(currentSchema, {
-                  ...baseSchemaOptions,
-                  usedSchemas: usedSchemasForSchemaGroup(type),
-                  currentLocation: `/${current.name}`,
-                  refLogger: ref => refLoggerForSchemaGroup(type).add(ref),
-                });
-
-                schema = isPrimitive(interimSchema) ? interimSchema : { ...interimSchema };
-              }
-            }
-          }
-
-          // Parameter descriptions don't exist in `current.schema` so `constructSchema` will never
-          // have access to it.
-          if (current.description) {
-            if (!isPrimitive(schema)) {
-              schema.description = current.description;
-            }
-          }
-
-          prev[current.name] = schema;
+          const schema = parameterSchema(current, parameterSourceSchema(current), type, `/${current.name}`);
+          prev[current.name] = withDescription(schema ?? {}, current);
 
           if (current.required) {
             required.push(current.name);
@@ -309,7 +358,15 @@ export function getParametersAsJSONSchema(
     }
 
     // If we want to merge parameters into a single metadata entry then we need to pull all
-    // available schemas under one roof.
+    // available schemas under one roof. Their components are tracked per group, so hand them to
+    // `metadata` too; otherwise a `$ref` inside a merged group points at nothing.
+    const metadataRefs = refLoggerForSchemaGroup('metadata');
+    const metadataSchemas = usedSchemasForSchemaGroup('metadata');
+    for (const { type } of transformed) {
+      refsByGroup.get(type)?.forEach(ref => metadataRefs.add(ref));
+      usedSchemasByGroup.get(type)?.forEach((schema, ref) => metadataSchemas.set(ref, schema));
+    }
+
     return [
       {
         type: 'metadata',
