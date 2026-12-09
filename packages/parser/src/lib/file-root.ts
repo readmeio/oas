@@ -1,6 +1,5 @@
 import type { FileInfo, ResolverOptions } from '@apidevtools/json-schema-ref-parser';
-import type { BigIntStats, PathLike, Stats } from 'node:fs';
-import type { FileHandle } from 'node:fs/promises';
+import type * as NodeFs from 'node:fs';
 
 import { ResolverError } from '@apidevtools/json-schema-ref-parser';
 
@@ -18,21 +17,6 @@ const EXTRA_DECODE: readonly (readonly [RegExp, string])[] = [
   [/%3F/gi, '?'],
   [/%40/gi, '@'],
 ];
-
-interface NodeFS {
-  constants: {
-    O_NOFOLLOW?: number;
-    O_NONBLOCK?: number;
-    O_RDONLY: number;
-  };
-  promises: {
-    lstat(path: PathLike, opts: { bigint: true }): Promise<BigIntStats>;
-    open(path: PathLike, flags: number): Promise<FileHandle>;
-    readlink(path: PathLike): Promise<string>;
-    realpath(path: PathLike): Promise<string>;
-    stat(path: PathLike): Promise<Stats>;
-  };
-}
 
 /**
  * Whether Node's built-in modules can be loaded here. False in browsers and web workers, which have
@@ -64,8 +48,8 @@ function nodeUrl() {
   return process.getBuiltinModule('node:url');
 }
 
-function nodeFs(): Promise<NodeFS> {
-  return Promise.resolve(process.getBuiltinModule('node:fs'));
+function nodeFs() {
+  return process.getBuiltinModule('node:fs');
 }
 
 /**
@@ -354,7 +338,7 @@ export async function readFileInsideRoot(file: string, root: string): Promise<Bu
     throw new ResolverError(err as Error, file);
   }
 
-  const fs = await nodeFs();
+  const fs = nodeFs();
   let real = absolute;
   try {
     real = await fs.promises.realpath(absolute);
@@ -391,7 +375,7 @@ export async function realSourcePath(source: string): Promise<string> {
   }
 
   try {
-    const fs = await nodeFs();
+    const fs = nodeFs();
     return await fs.promises.realpath(absolute);
   } catch {
     return absolute;
@@ -403,7 +387,7 @@ export async function realSourcePath(source: string): Promise<string> {
  * itself cannot be opened, so report that the way the stock resolver would.
  */
 async function missingFileError(absolute: string, label: string, rootError: Error): Promise<ResolverError> {
-  const fs = await nodeFs();
+  const fs = nodeFs();
   try {
     await fs.promises.stat(absolute);
   } catch (err) {
@@ -427,7 +411,7 @@ async function readInsideRoot(
   absolute: string,
   label: string,
 ): Promise<Buffer> {
-  const fs = await nodeFs();
+  const fs = nodeFs();
   const rootReal = root.real;
 
   if (!isInsideRoot(rootReal, absolute) && !isInsideRoot(root.lexical, absolute)) {
@@ -523,7 +507,7 @@ async function classifyComponents(
   absolute: string,
 ): Promise<'changed' | 'denied' | 'loop' | 'missing' | 'not-directory' | 'outside'> {
   const path = nodePath();
-  const fs = await nodeFs();
+  const fs = nodeFs();
 
   // Split after the filesystem root so a Windows drive (`C:`) is not walked as a component.
   let current = path.parse(absolute).root;
@@ -533,7 +517,7 @@ async function classifyComponents(
     const next = path.join(current, part);
     const inside = isInsideRoot(rootReal, current);
 
-    let stat: BigIntStats;
+    let stat: NodeFs.BigIntStats;
     try {
       // oxlint-disable-next-line no-await-in-loop -- each component is checked in order
       stat = await fs.promises.lstat(next, { bigint: true });
@@ -605,8 +589,10 @@ async function classifyComponents(
   return isInsideRoot(rootReal, current) ? 'changed' : 'outside';
 }
 
-function openFlags(fs: NodeFS): number {
-  // oxlint-disable-next-line no-bitwise -- open(2) flags; `O_NONBLOCK` keeps a named pipe from blocking the open.
+function openFlags(fs: typeof NodeFs): number {
+  // `O_NOFOLLOW` and `O_NONBLOCK` are undefined on Windows, even though `@types/node` types them as
+  // numbers. `O_NONBLOCK` keeps a named pipe from blocking the open.
+  // oxlint-disable-next-line no-bitwise -- open(2) flags.
   return fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0);
 }
 
@@ -649,7 +635,7 @@ function asDirectoryBase(root: string): string {
  */
 async function resolveRootDirectory(root: string): Promise<string> {
   const path = nodePath();
-  const fs = await nodeFs();
+  const fs = nodeFs();
   const resolved = path.resolve(root);
 
   let real: string;
@@ -673,7 +659,7 @@ async function resolveRootDirectory(root: string): Promise<string> {
  * root and reported by the open.
  */
 async function locateRealPath(absolute: string): Promise<string> {
-  const fs = await nodeFs();
+  const fs = nodeFs();
   try {
     return await fs.promises.realpath(absolute);
   } catch (err) {
@@ -692,14 +678,14 @@ async function locateRealPath(absolute: string): Promise<string> {
  */
 async function locateLexicalPath(absolute: string): Promise<string> {
   const path = nodePath();
-  const fs = await nodeFs();
+  const fs = nodeFs();
   const parent = path.dirname(absolute);
   const base = path.basename(absolute);
   const parentReal = await locateExisting(parent, fs);
   return path.join(parentReal, base);
 }
 
-async function locateExisting(target: string, fs: NodeFS): Promise<string> {
+async function locateExisting(target: string, fs: typeof NodeFs): Promise<string> {
   const path = nodePath();
   try {
     return await fs.promises.realpath(target);
