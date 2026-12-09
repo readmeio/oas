@@ -47,51 +47,6 @@ function writeSpec(dir: string, ref: string, name = 'openapi.json'): string {
   return spec;
 }
 
-/**
- * Stand-in for a named pipe. Opening it without `O_NONBLOCK` never settles, matching a FIFO
- * with no writer. Opening it with `O_NONBLOCK` returns a handle that is not a regular file.
- * Every other path uses the real filesystem.
- */
-function mockNamedPipe(root: string, fifoName: string) {
-  const realOpen = fs.promises.open.bind(fs.promises);
-  const fifoPath = path.join(root, fifoName);
-
-  return (file: fs.PathLike, flags?: fs.OpenMode | number | null): Promise<fs.promises.FileHandle> => {
-    const target = file instanceof URL ? file.pathname : String(file);
-    const isFifo = target === fifoPath || target.endsWith(`${path.sep}${fifoName}`);
-    if (!isFifo) {
-      return realOpen(file, flags ?? undefined);
-    }
-
-    if (!includesNonblock(flags)) {
-      return new Promise<fs.promises.FileHandle>(() => {});
-    }
-
-    return Promise.resolve({
-      fd: -1,
-      stat() {
-        return Promise.resolve({ isFile: () => false } as fs.Stats);
-      },
-      close() {
-        return Promise.resolve();
-      },
-      readFile() {
-        return Promise.reject(new Error('named pipe was read'));
-      },
-    } as unknown as fs.promises.FileHandle);
-  };
-}
-
-function includesNonblock(flags: fs.OpenMode | number | null | undefined): boolean {
-  const nonblock = fs.constants.O_NONBLOCK;
-  if (typeof flags !== 'number' || nonblock === undefined) {
-    return false;
-  }
-
-  // oxlint-disable-next-line no-bitwise -- `O_NONBLOCK` is an open(2) flag bit.
-  return (flags & nonblock) !== 0;
-}
-
 describe('isInsideRoot()', () => {
   it('should contain a file inside the root and reject a prefix sibling', () => {
     expect(isInsideRoot('/tmp/specs', '/tmp/specs/pet.json')).toBe(true);
@@ -461,20 +416,31 @@ describe('filesystem `$ref` root', () => {
 
   it('should reject a named pipe inside the root without blocking', async () => {
     const root = makeDir('oas-file-root-');
-    const fifoName = 'pipe.json';
-    const spec = writeSpec(root, `./${fifoName}`);
-    const namedPipe = mockNamedPipe(root, fifoName);
-    const open = vi.spyOn(fs.promises, 'open').mockImplementation(namedPipe);
+    const spec = writeSpec(root, './pipe.json');
+    fs.writeFileSync(path.join(root, 'pipe.json'), JSON.stringify({ type: 'string' }));
+    const pipe = fs.realpathSync(path.join(root, 'pipe.json'));
 
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const blocked = new Promise((_resolve, reject) => {
-      timer = setTimeout(() => reject(new Error('named pipe open blocked')), 1000);
+    // Node can't create a FIFO, so `pipe.json` is a regular file whose handle reports that it isn't.
+    const realOpen = fs.promises.open;
+    const open = vi.spyOn(fs.promises, 'open').mockImplementation(async (file, flags) => {
+      const handle = await realOpen(file, flags);
+      if (file === pipe) {
+        vi.spyOn(handle, 'stat').mockResolvedValue({ isFile: () => false } as fs.Stats);
+      }
+
+      return handle;
     });
 
     try {
-      await expect(Promise.race([dereference(spec), blocked])).rejects.toThrow(/not a file/i);
+      await expect(dereference(spec)).rejects.toThrow(/not a file/i);
+
+      // Without `O_NONBLOCK`, opening a FIFO that has no writer never returns.
+      const pipeOpen = open.mock.calls.find(([file]) => file === pipe);
+
+      expect(pipeOpen).toBeDefined();
+      // oxlint-disable-next-line no-bitwise -- `O_NONBLOCK` is an open(2) flag bit.
+      expect(Number(pipeOpen[1]) & fs.constants.O_NONBLOCK).not.toBe(0);
     } finally {
-      clearTimeout(timer);
       open.mockRestore();
     }
   });
