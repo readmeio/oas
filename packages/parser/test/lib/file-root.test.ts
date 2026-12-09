@@ -5,6 +5,8 @@ import { pathToFileURL } from 'node:url';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { OpenAPI31Document } from '../../src/types.js';
+
 import { bundle, dereference, ResolverError } from '../../src/index.js';
 import { hasNodeBuiltins, isInsideRoot } from '../../src/lib/file-root.js';
 import { OUTSIDE_ROOT_ERROR_CODE, readFileInsideRoot } from '../../src/lib/files.js';
@@ -526,7 +528,7 @@ describe('filesystem `$ref` root', () => {
 
   it('should refuse an `$id` that re-bases a relative `$ref` outside the root', async () => {
     const root = makeDir('oas-file-root-');
-    const spec = {
+    const spec: OpenAPI31Document = {
       openapi: '3.1.0',
       info: { title: 'File root', version: '1.0.0' },
       paths: {},
