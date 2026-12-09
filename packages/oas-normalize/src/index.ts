@@ -69,7 +69,17 @@ export default class OASNormalize {
 
     if (!this.opts.parser) this.opts.parser = {};
     if (!this.opts.parser.resolve) this.opts.parser.resolve = {};
-    OASNormalize.assertNoParserFileRoot(this.opts.parser);
+
+    // `oas-normalize` sets the parser's `resolve.fileRoot` and `resolve.fileBase` itself, from
+    // `pathsRoot` and the entry file, so refuse them instead of silently dropping them.
+    for (const key of ['fileRoot', 'fileBase'] as const) {
+      if (this.opts.parser.resolve[key] !== undefined) {
+        throw new Error(
+          `\`parser.resolve.${key}\` is not supported by oas-normalize. Use the \`pathsRoot\` option to choose the directory filesystem $refs resolve inside.`,
+        );
+      }
+    }
+
     this.opts.parser.resolve = {
       ...this.opts.parser.resolve,
       file: Boolean(this.opts.enablePaths),
@@ -185,20 +195,6 @@ export default class OASNormalize {
 
       default:
         throw new Error('Could not load this file.');
-    }
-  }
-
-  /**
-   * `oas-normalize` sets the parser's `resolve.fileRoot` and `resolve.fileBase` itself, from
-   * `pathsRoot` and the entry file. Refuse them here instead of dropping them without a word.
-   */
-  private static assertNoParserFileRoot(parser: ParserOptions): void {
-    for (const key of ['fileRoot', 'fileBase'] as const) {
-      if (parser.resolve?.[key] !== undefined) {
-        throw new Error(
-          `\`parser.resolve.${key}\` is not supported by oas-normalize. Use the \`pathsRoot\` option to choose the directory filesystem $refs resolve inside.`,
-        );
-      }
     }
   }
 
