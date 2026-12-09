@@ -90,7 +90,7 @@ function isCustomFileResolver(fileValue: unknown): fileValue is Partial<Resolver
  *
  */
 export function convertOptionsForParser(
-  options: ParserOptions | undefined,
+  options?: ParserOptions,
   opts: {
     /**
      * When the caller passed a filesystem path as the API source, enable the file resolver unless

@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
+import type { OpenAPI31Document } from '../../src/types.js';
+
 import { convertOptionsForParser, normalizeArguments } from '../../src/util.js';
 
 function resolvedFile(
   options?: Parameters<typeof convertOptionsForParser>[0],
-  opts?: { allowFileResolution?: boolean },
+  opts?: Parameters<typeof convertOptionsForParser>[1],
 ) {
   return convertOptionsForParser(options, opts).resolve?.file;
 }
@@ -18,7 +20,7 @@ describe('normalizeArguments()', () => {
   });
 
   it('should treat an object as an inline schema', () => {
-    const schema = { openapi: '3.1.0' };
+    const schema: OpenAPI31Document = { openapi: '3.1.0', info: { title: 'API', version: '1.0.0' } };
 
     expect(normalizeArguments(schema)).toStrictEqual({
       path: '',
