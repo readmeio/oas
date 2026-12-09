@@ -60,7 +60,7 @@
     "@types/qs": "^6.15.1",
     "@typescript/native": "npm:typescript@^7.0.2",
     "jest-expect-har": "^12.0.0",
-    "tsdown": "^0.23.8",
+    "tsdown": "^0.23.9",
     "vitest": "^5.1.2"
   }
 }
