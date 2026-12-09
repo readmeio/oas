@@ -3,6 +3,15 @@
 "oas-normalize": major
 ---
 
-Confine filesystem `$ref` resolution to a root directory.
+Filesystem `$ref`s are now limited to a root directory. Previously `resolve.file: true` (and `enablePaths: true` in `oas-normalize`) let a `$ref` read any file on disk.
 
-`resolve.file: true` and `oas-normalize`'s `enablePaths: true` no longer grant access to the whole filesystem. Absolute paths, `file://` URLs, relative paths, and symlinks that leave the root are rejected. A symlink whose target stays inside the root is followed. Pass `resolve.fileRoot` or `pathsRoot` to choose the directory. When the API source is a local file and no root is given, the file's directory is the root. Inline schemas must set a root before any filesystem `$ref` is read. `validate({ parser })` cannot widen `oas-normalize`'s root, and `oas-normalize` throws when `parser.resolve.fileRoot` or `parser.resolve.fileBase` is passed to its constructor. An API source that is itself a symlink is read from its target, and the target's directory becomes the default root. `oas-normalize` now requires Node 22.19 or newer, matching `@readme/openapi-parser`.
+- Set the root with `resolve.fileRoot`, or with the new `pathsRoot` option in `oas-normalize`. If the API definition is a local file and no root is set, the file's directory is used.
+- An inline definition, string, buffer or URL can't read local files until a root is set.
+- A `$ref` that points outside the root is rejected. That includes absolute paths, `file://` URLs, `../` and symlinks. A symlink whose target is inside the root still works.
+- If the API definition file is itself a symlink, it's read from its target, and relative `$ref`s resolve from the target's directory.
+- A rejected `$ref` throws a `ResolverError` with `ioErrorCode` set to `'EOUTSIDEROOT'`.
+- `readFileInsideRoot()` and `OUTSIDE_ROOT_ERROR_CODE` are exported from `@readme/openapi-parser/lib/files`.
+- `oas-normalize` throws if `parser.resolve.fileRoot` or `parser.resolve.fileBase` is passed to its constructor; use `pathsRoot` instead. `validate({ parser })` can't change the root.
+- `oas-normalize` now requires Node 22.19 or newer.
+
+The root protects against untrusted `$ref`s in an API definition. It doesn't protect against another process changing files inside the root while they're being read, so don't use a directory that untrusted users can write to.
