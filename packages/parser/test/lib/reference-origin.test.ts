@@ -10,7 +10,7 @@ import { dereference } from '../../src/index.js';
 
 const { dnsLookup } = vi.hoisted(() => ({
   dnsLookup: vi.fn<() => Promise<{ address: string; family: number }[]>>(() =>
-    Promise.resolve([{ address: '93.184.216.34', family: 4 }]),
+    Promise.resolve([{ address: '8.8.8.8', family: 4 }]),
   ),
 }));
 
