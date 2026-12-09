@@ -203,7 +203,7 @@ const oas = new OASNormalize('./specs/petstore.json', {
 
 The entry file has to stay inside `pathsRoot`. It may be a symlink when its target is inside the directory, and it is read with the same checks as a `$ref`. `pathsRoot` is resolved against the working directory when the instance is constructed, so a later `chdir` does not move it. A missing or non-directory `pathsRoot` makes `load()`, `validate()` and the other async methods reject. A symlink `$ref` is followed only when its target is inside `pathsRoot`. These checks guard against `$ref`s in an untrusted definition, not against another process rewriting `pathsRoot` while a read is running, so don't point it at a directory untrusted users can write to.
 
-`oas-normalize` sets the parser's `resolve.fileRoot` and `resolve.fileBase` itself, so passing either through `parser.resolve` throws from the constructor. Use `pathsRoot` instead. The same options passed to the deprecated `validate({ parser })` are ignored.
+`oas-normalize` sets the parser's `resolve.fileRoot` and `resolve.fileBase` itself, so passing either through `parser.resolve` throws from the constructor. Use `pathsRoot` instead. Passing them to the deprecated `validate({ parser })` makes it reject with the same error.
 
 ##### Colorized errors
 

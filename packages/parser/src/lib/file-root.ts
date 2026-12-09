@@ -159,10 +159,12 @@ export async function resolveCallerBasePath(
   const fileBase = options.resolve.fileBase;
 
   if (fileBase) {
-    if (fileRoot) {
-      await assertPathInsideRoot(fileBase, fileRoot);
+    if (!fileRoot) {
+      // Without a root every filesystem `$ref` is refused, so a base on its own can't do anything.
+      throw new Error('`resolve.fileBase` requires `resolve.fileRoot` to be set.');
     }
 
+    await assertPathInsideRoot(fileBase, fileRoot);
     return fileBase;
   }
 
@@ -217,7 +219,20 @@ async function assertPathInsideRoot(candidate: string, root: string): Promise<vo
     throw new Error(`Resolution base "${candidate}" is outside the allowed directory.`);
   }
 
-  const located = await locateLexicalPath(absolute);
+  // Checked as written first, so a base outside the root is never looked up and a lookup error
+  // can't describe a path outside it.
+  if (!isInsideRoot(nodePath().resolve(root), absolute) && !isInsideRoot(rootReal, absolute)) {
+    throw new Error(`Resolution base "${candidate}" is outside the allowed directory.`);
+  }
+
+  let located: string;
+  try {
+    located = await locateLexicalPath(absolute);
+  } catch {
+    // An in-root symlink can lead to an unreadable directory outside the root, so Node's error,
+    // which names that directory, isn't passed on.
+    throw new Error(`Resolution base "${candidate}" is not accessible.`);
+  }
 
   if (!isInsideRoot(rootReal, located)) {
     throw new Error(`Resolution base "${candidate}" is outside the allowed directory.`);

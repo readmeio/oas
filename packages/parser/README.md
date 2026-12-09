@@ -265,7 +265,7 @@ const api = await bundle(spec, {
 
 A `$ref` that points outside `fileRoot` is rejected, whether it's an absolute path, a `file://` URL, a `../` path or a symlink. A symlink whose target is inside `fileRoot` works.
 
-For an inline definition, `resolve.fileBase` sets the path that relative `$ref`s resolve from. It has to be inside `fileRoot`.
+For an inline definition, `resolve.fileBase` sets the path that relative `$ref`s resolve from. It needs `fileRoot` to be set, and has to be inside it.
 
 If the API definition file is a symlink, it's read from its target and `fileRoot` defaults to the target's directory. In a symlink farm like Bazel runfiles, where files link into different directories, set `fileRoot` to a directory that contains all of the targets.
 

@@ -246,7 +246,13 @@ describe('OASNormalize', () => {
         });
 
         it('should reject if `enablePaths` is not set', async () => {
-          const o = new OASNormalize(yaml);
+          // Nothing is resolved against the working directory until local files are allowed.
+          const resolve = vi.spyOn(path, 'resolve');
+          const o = new OASNormalize(yaml, { pathsRoot: './specs' });
+
+          expect(resolve).not.toHaveBeenCalled();
+
+          resolve.mockRestore();
 
           await expect(o.load()).rejects.toThrow('Use `opts.enablePaths` to enable accessing local files.');
         });
@@ -999,16 +1005,15 @@ describe('OASNormalize', () => {
       );
     });
 
-    it('should not let `validate({ parser })` widen `pathsRoot`', async () => {
+    it('should refuse `fileRoot` and `fileBase` passed to `validate({ parser })`', async () => {
       const root = makeDir();
-      const outside = makeDir();
-      const secret = path.join(outside, 'secret.json');
-      fs.writeFileSync(secret, JSON.stringify(secretContents));
-
-      const o = new OASNormalize(specWithRef(secret), { enablePaths: true, pathsRoot: root });
+      const o = new OASNormalize(specWithRef('./pet.json'), { enablePaths: true, pathsRoot: root });
 
       await expect(o.validate({ parser: { resolve: { fileRoot: '/' } } })).rejects.toThrow(
-        /outside the allowed directory/i,
+        /`parser.resolve.fileRoot` is not supported.*`pathsRoot`/,
+      );
+      await expect(o.validate({ parser: { resolve: { fileBase: '/api.json' } } })).rejects.toThrow(
+        /`parser.resolve.fileBase` is not supported/,
       );
     });
 

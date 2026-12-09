@@ -15,7 +15,7 @@ import postmanToOpenAPI from '@readme/postman-to-openapi';
 import converter from 'swagger2openapi';
 
 import { ValidationError } from './lib/errors.js';
-import { assertPathsRoot, readEntryInsideRoot } from './lib/file-root.js';
+import { assertNoParserFileRoot, assertPathsRoot, readEntryInsideRoot } from './lib/file-root.js';
 import {
   getAPIDefinitionType,
   getType,
@@ -69,17 +69,7 @@ export default class OASNormalize {
 
     if (!this.opts.parser) this.opts.parser = {};
     if (!this.opts.parser.resolve) this.opts.parser.resolve = {};
-
-    // `oas-normalize` sets the parser's `resolve.fileRoot` and `resolve.fileBase` itself, from
-    // `pathsRoot` and the entry file, so refuse them instead of silently dropping them.
-    for (const key of ['fileRoot', 'fileBase'] as const) {
-      if (this.opts.parser.resolve[key] !== undefined) {
-        throw new Error(
-          `\`parser.resolve.${key}\` is not supported by oas-normalize. Use the \`pathsRoot\` option to choose the directory filesystem $refs resolve inside.`,
-        );
-      }
-    }
-
+    assertNoParserFileRoot(this.opts.parser.resolve);
     this.opts.parser.resolve = {
       ...this.opts.parser.resolve,
       file: Boolean(this.opts.enablePaths),
@@ -87,12 +77,15 @@ export default class OASNormalize {
 
     this.type = getType(this.file);
 
-    if (this.opts.pathsRoot) {
-      this.pathsRootPath = path.resolve(this.opts.pathsRoot);
-    }
+    // Only resolved when local files are allowed, so a browser build never reaches `node:path` here.
+    if (this.opts.enablePaths) {
+      if (this.opts.pathsRoot) {
+        this.pathsRootPath = path.resolve(this.opts.pathsRoot);
+      }
 
-    if (this.type === 'path' && typeof this.file === 'string') {
-      this.entryPath = path.resolve(this.file);
+      if (this.type === 'path' && typeof this.file === 'string') {
+        this.entryPath = path.resolve(this.file);
+      }
     }
 
     this.cache = {
@@ -389,6 +382,7 @@ export default class OASNormalize {
     } = {},
   ): Promise<ValidationResult> {
     const shouldThrowIfInvalid = opts.shouldThrowIfInvalid ?? true;
+    assertNoParserFileRoot(opts.parser?.resolve);
     const parserOptions = await this.getParserOptions(opts.parser);
     if (!parserOptions.validate) parserOptions.validate = {};
     if (!parserOptions.validate.errors) parserOptions.validate.errors = {};

@@ -4,6 +4,20 @@ import { ResolverError } from '@readme/openapi-parser';
 import { OUTSIDE_ROOT_ERROR_CODE, readFileInsideRoot } from '@readme/openapi-parser/lib/files';
 
 /**
+ * Throw when `resolve` sets `fileRoot` or `fileBase`. `oas-normalize` sets both itself, from
+ * `pathsRoot` and the entry file, so refuse them instead of silently dropping them.
+ */
+export function assertNoParserFileRoot(resolve: { fileBase?: string; fileRoot?: string } | undefined): void {
+  for (const key of ['fileRoot', 'fileBase'] as const) {
+    if (resolve?.[key] !== undefined) {
+      throw new Error(
+        `\`parser.resolve.${key}\` is not supported by oas-normalize. Use the \`pathsRoot\` option to choose the directory filesystem $refs resolve inside.`,
+      );
+    }
+  }
+}
+
+/**
  * Throw when `pathsRoot` is missing or is not a directory.
  */
 export function assertPathsRoot(root: string): void {

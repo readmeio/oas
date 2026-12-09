@@ -561,6 +561,49 @@ describe('filesystem `$ref` root', () => {
     ).rejects.toThrow(/resolution base .* outside the allowed directory/i);
   });
 
+  it('should require `fileRoot` when `fileBase` is set on an inline schema', async () => {
+    const root = makeDir('oas-file-root-');
+
+    await expect(
+      bundle(definitionWithRef('./pet.json'), {
+        resolve: { file: true, fileBase: path.join(root, 'api.json') },
+      }),
+    ).rejects.toThrow('`resolve.fileBase` requires `resolve.fileRoot` to be set.');
+  });
+
+  it.skipIf(process.getuid?.() === 0)(
+    'should not pass on lookup errors for a resolution base behind a protected directory',
+    async () => {
+      const root = makeDir('oas-file-root-');
+      const outside = makeDir('oas-file-root-outside-');
+      const locked = path.join(outside, 'locked');
+      fs.mkdirSync(path.join(locked, 'nested'), { recursive: true });
+      fs.chmodSync(locked, 0o000);
+      fs.symlinkSync(outside, path.join(root, 'alias'));
+
+      try {
+        // Outside the root as written, so it's refused before anything is looked up.
+        await expect(
+          bundle(definitionWithRef('./pet.json'), {
+            resolve: { file: true, fileRoot: root, fileBase: path.join(locked, 'nested', 'api.json') },
+          }),
+        ).rejects.toThrow(/resolution base .* outside the allowed directory/i);
+
+        // Inside the root as written, but the lookup through the symlink fails on the protected
+        // directory, and Node's error names that directory.
+        const err = await bundle(definitionWithRef('./pet.json'), {
+          resolve: { file: true, fileRoot: root, fileBase: path.join(root, 'alias', 'locked', 'nested', 'api.json') },
+        }).catch((error: unknown) => error);
+
+        expect(String(err)).toMatch(/resolution base .* is not accessible/i);
+        expect(String(err)).not.toMatch(/EACCES|permission denied/i);
+        expect(String(err)).not.toContain(outside);
+      } finally {
+        fs.chmodSync(locked, 0o755);
+      }
+    },
+  );
+
   it('should read a source file that is a symlink and resolve `$ref`s next to its target', async () => {
     const root = makeDir('oas-file-root-');
     const target = path.join(root, 'v2');

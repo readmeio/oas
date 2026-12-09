@@ -218,7 +218,8 @@ export interface ParserOptions {
 
     /**
      * File used as the base URL for relative `$ref`s when the schema is an inline object.
-     * Ignored when the source is already a filesystem path or URL. Must stay inside `fileRoot`.
+     * Ignored when the source is already a filesystem path or URL. Requires `fileRoot`, and must
+     * stay inside it.
      */
     fileBase?: string;
 
