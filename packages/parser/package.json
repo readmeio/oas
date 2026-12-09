@@ -65,7 +65,7 @@
     "test": "echo 'Please run tests from the root!' && exit 1"
   },
   "dependencies": {
-    "@apidevtools/json-schema-ref-parser": "^16.0.8",
+    "@apidevtools/json-schema-ref-parser": "^16.1.1",
     "@readme/better-ajv-errors": "^2.3.2",
     "@readme/openapi-schemas": "^5.0.0",
     "@types/json-schema": "^7.0.15",
@@ -80,6 +80,7 @@
     "@types/node": "^26.6.11",
     "@typescript/native": "npm:typescript@^7.0.2",
     "@vitest/expect": "^5.1.2",
+    "nock": "^15.0.7",
     "tsdown": "^0.23.9",
     "vitest": "^5.1.2"
   }
