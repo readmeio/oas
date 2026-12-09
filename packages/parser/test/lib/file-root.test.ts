@@ -1,11 +1,11 @@
+import type { OpenAPI31Document } from '../../src/types.js';
+
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-
-import type { OpenAPI31Document } from '../../src/types.js';
 
 import { bundle, dereference, ResolverError } from '../../src/index.js';
 import { hasNodeBuiltins, isInsideRoot } from '../../src/lib/file-root.js';

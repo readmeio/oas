@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
-
 import type { OpenAPI31Document } from '../../src/types.js';
+
+import { describe, expect, it } from 'vitest';
 
 import { convertOptionsForParser, normalizeArguments } from '../../src/util.js';
 
