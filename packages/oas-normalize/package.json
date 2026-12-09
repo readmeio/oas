@@ -78,6 +78,7 @@
     "@typescript/native": "npm:typescript@^7.0.2",
     "nock": "^15.0.7",
     "tsdown": "^0.23.8",
+    "undici": "^8.14.1",
     "vitest": "^5.1.2"
   }
 }
