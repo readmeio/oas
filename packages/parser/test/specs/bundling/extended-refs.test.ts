@@ -44,9 +44,12 @@ afterEach(() => {
 /**
  * Bundle `rootPath`, delete the fixture so leftover external paths cannot resolve, and
  * dereference the bundle from a directory that has no sibling files.
+ *
+ * `fileRoot` is the whole fixture because some fixtures `$ref` up out of the root file's directory
+ * (`../shared/model.json`), which the default root, that directory, would refuse.
  */
 async function dereferenceBundleElsewhere(fixtureDir: string, rootPath: string) {
-  const bundled = await bundle(rootPath);
+  const bundled = await bundle(rootPath, { resolve: { fileRoot: fixtureDir } });
   fs.rmSync(fixtureDir, { recursive: true, force: true });
   const movedPath = writeJson(tempDir('oas-bundle-moved-'), 'bundle.json', bundled);
   return dereference(movedPath);
