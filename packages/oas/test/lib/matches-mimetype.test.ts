@@ -21,12 +21,46 @@ describe('#json', () => {
     expect(matchesMimeType.json(contentType)).toBe(true);
   });
 
-  it.each([['application/jsonpath'], ['application/json-seq'], ['text/plain']])(
-    'should not recognize `%s`',
-    contentType => {
-      expect(matchesMimeType.json(contentType)).toBe(false);
-    },
-  );
+  it.each([
+    ['application/jsonpath'],
+    ['application/json-seq'],
+    ['application/jsonl'],
+    ['application/x-ndjson'],
+    ['application/vnd.example+jsonl'],
+    ['application/geo+json-seq'],
+    ['text/plain'],
+  ])('should not recognize `%s`', contentType => {
+    expect(matchesMimeType.json(contentType)).toBe(false);
+  });
+});
+
+describe('#jsonSequence', () => {
+  it.each([
+    ['application/jsonl'],
+    ['application/x-ndjson'],
+    ['application/json-seq'],
+    ['application/geo+json-seq'],
+    ['application/geo+json-seq; charset=utf-8'],
+    ['application/vnd.example+jsonl'],
+    ['application/jsonl; charset=utf-8'],
+    ['application/json-seq;charset=utf-8'],
+    ['Application/JSONL'],
+    ['application/vnd.example+JSON-SEQ'],
+  ])('should recognize `%s`', contentType => {
+    expect(matchesMimeType.jsonSequence(contentType)).toBe(true);
+  });
+
+  it.each([
+    ['application/json'],
+    ['application/vnd.github.v3.star+json'],
+    ['application/jsonpath'],
+    ['application/jsonlines'],
+    ['application/json-sequence'],
+    ['text/event-stream'],
+    ['text/plain'],
+  ])('should not recognize `%s`', contentType => {
+    expect(matchesMimeType.jsonSequence(contentType)).toBe(false);
+  });
 });
 
 describe('#multipart', () => {
