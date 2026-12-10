@@ -245,10 +245,18 @@ function handleExplode(value: any, parameter: ParameterObject) {
   return stylizeValue(value, parameter);
 }
 
-function shouldExplode(parameter: ParameterObject) {
+function shouldExplode(parameter: ParameterObject, value: unknown) {
+  // An object query parameter defaults to form style, so its properties must be separate entries.
+  const implicitQueryForm =
+    parameter.in === 'query' &&
+    parameter.style === undefined &&
+    value !== null &&
+    typeof value === 'object' &&
+    !Array.isArray(value);
+
   return (
     (parameter.explode ||
-      (parameter.explode !== false && parameter.style === 'form') ||
+      (parameter.explode !== false && (parameter.style === 'form' || implicitQueryForm)) ||
       // style: deepObject && explode: false doesn't exist so explode it always
       // https://github.com/OAI/OpenAPI-Specification/blob/main/versions/3.1.0.md#style-examples
       parameter.style === 'deepObject') &&
@@ -278,7 +286,7 @@ export function formatStyle(value: unknown, parameter: ParameterObject): any {
   //
   // The second part of this conditional bypasses the custom explode logic for headers, because they
   // work differently, and `stylizeValue` is accurate.
-  if (shouldExplode(parameter)) {
+  if (shouldExplode(parameter, value)) {
     return handleExplode(value, parameter);
   }
 
