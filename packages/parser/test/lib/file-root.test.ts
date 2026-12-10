@@ -258,6 +258,45 @@ describe('filesystem `$ref` root', () => {
     await expect(dereference(spec)).rejects.toThrow(/outside the allowed directory/i);
   });
 
+  it('should not reveal whether a file outside the root exists through a chain of symlinks', async () => {
+    const root = makeDir('oas-file-root-');
+    const outside = makeDir('oas-file-root-outside-');
+    fs.writeFileSync(path.join(outside, 'secret.json'), JSON.stringify(secretContents));
+
+    // Each chain's first link points inside the root; only the second one leaves it.
+    fs.symlinkSync('./b-exists.json', path.join(root, 'a-exists.json'));
+    fs.symlinkSync(path.join(outside, 'secret.json'), path.join(root, 'b-exists.json'));
+    fs.symlinkSync('./b-missing.json', path.join(root, 'a-missing.json'));
+    fs.symlinkSync(path.join(outside, 'missing.json'), path.join(root, 'b-missing.json'));
+
+    const existing = await dereference(writeSpec(root, './a-exists.json', 'exists.json')).catch((err: unknown) => err);
+    const missing = await dereference(writeSpec(root, './a-missing.json', 'missing.json')).catch((err: unknown) => err);
+
+    expect(existing).toMatchObject({ ioErrorCode: OUTSIDE_ROOT_ERROR_CODE });
+    expect(missing).toMatchObject({ ioErrorCode: OUTSIDE_ROOT_ERROR_CODE });
+  });
+
+  it('should report a dangling chain of symlinks that ends inside the root as a missing file', async () => {
+    const root = makeDir('oas-file-root-');
+    fs.mkdirSync(path.join(root, 'nested'));
+    fs.symlinkSync('./nested/b.json', path.join(root, 'a.json'));
+    fs.symlinkSync('../missing.json', path.join(root, 'nested', 'b.json'));
+
+    await expect(dereference(writeSpec(root, './a.json'))).rejects.toMatchObject({ ioErrorCode: 'ENOENT' });
+  });
+
+  it('should refuse a dangling symlink that reaches outside the root through a symlinked directory', async () => {
+    const root = makeDir('oas-file-root-');
+    const outside = makeDir('oas-file-root-outside-');
+    fs.symlinkSync(outside, path.join(root, 'alias'));
+    // Inside the root as written, but `alias` leads outside it.
+    fs.symlinkSync('./alias/missing.json', path.join(root, 'a.json'));
+
+    await expect(dereference(writeSpec(root, './a.json'))).rejects.toMatchObject({
+      ioErrorCode: OUTSIDE_ROOT_ERROR_CODE,
+    });
+  });
+
   it('should report a source in a missing directory as a missing file, not a missing root', async () => {
     const missing = path.join(makeDir('oas-file-root-'), 'nope', 'openapi.json');
 

@@ -570,6 +570,52 @@ function errorMessage(err: unknown): string {
 }
 
 /**
+ * Where a dangling symlink chain inside the root ends. Every link in the chain is followed, so a
+ * chain like `a.json -> b.json -> /outside/secret.json` is `outside` whether or not the last file
+ * exists; reporting it as `missing` would reveal that the outside file doesn't exist.
+ */
+async function danglingLinkTarget(rootReal: string, link: string): Promise<'missing' | 'outside'> {
+  const path = nodePath();
+  const fs = nodeFs();
+
+  // Linux stops following symlinks after 40 hops.
+  let current = link;
+  for (let hops = 0; hops < 40; hops += 1) {
+    let located: string;
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- each link is followed in order
+      const target = path.resolve(path.dirname(current), await fs.promises.readlink(current));
+      // The target's directory is resolved too, since it may be reached through another symlink.
+      // oxlint-disable-next-line no-await-in-loop -- each link is followed in order
+      located = path.join(await locateExisting(path.dirname(target), fs), path.basename(target));
+    } catch {
+      return 'outside';
+    }
+
+    if (!isInsideRoot(rootReal, located)) {
+      return 'outside';
+    }
+
+    let stat: NodeFs.Stats;
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- each link is followed in order
+      stat = await fs.promises.lstat(located);
+    } catch (err) {
+      return isEnoent(err) ? 'missing' : 'outside';
+    }
+
+    if (!stat.isSymbolicLink()) {
+      // The file appeared after the lookup failed.
+      return 'missing';
+    }
+
+    current = located;
+  }
+
+  return 'outside';
+}
+
+/**
  * Walk `absolute` one component at a time and report why an open that failed with `ELOOP` or
  * `ENOTDIR` failed. Symlinks are followed only while their targets stay inside the root, or above
  * it (such as macOS's `/tmp`) on the way down to it. Anything that cannot be confirmed to stay
@@ -631,13 +677,7 @@ async function classifyComponents(
 
         // A dangling link whose target would be inside the root is a missing file, not an escape.
         if (isEnoent(err)) {
-          try {
-            // oxlint-disable-next-line no-await-in-loop -- only reached for a dangling symlink
-            const linked = await fs.promises.readlink(next);
-            return isInsideRoot(rootReal, path.resolve(current, linked)) ? 'missing' : 'outside';
-          } catch {
-            return 'outside';
-          }
+          return danglingLinkTarget(rootReal, next);
         }
 
         return 'outside';
