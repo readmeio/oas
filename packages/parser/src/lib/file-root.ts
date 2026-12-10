@@ -570,49 +570,91 @@ function errorMessage(err: unknown): string {
 }
 
 /**
- * Where a dangling symlink chain inside the root ends. Every link in the chain is followed, so a
- * chain like `a.json -> b.json -> /outside/secret.json` is `outside` whether or not the last file
- * exists; reporting it as `missing` would reveal that the outside file doesn't exist.
+ * Where a dangling symlink chain inside the root ends. Link text is walked one component at a time
+ * the way the kernel resolves it: `..` applies to the real directory reached so far (so
+ * `alias/..` follows `alias` first), and every symlink along the way is followed.
+ *
+ * The walk is `outside` as soon as it reaches a path that is neither inside the root nor one of the
+ * root's parent directories, whether or not that path exists. Only a lookup that fails inside the
+ * root is `missing`. Reporting anything else as missing would reveal whether a file or directory
+ * outside the root exists.
  */
 async function danglingLinkTarget(rootReal: string, link: string): Promise<'missing' | 'outside'> {
   const path = nodePath();
   const fs = nodeFs();
+  const inside = (candidate: string) => isInsideRoot(rootReal, candidate);
+  // A parent directory of the root, such as `/` or macOS's `/private`, which a link may pass through
+  // on its way into the root.
+  const allowed = (candidate: string) => inside(candidate) || isInsideRoot(candidate, rootReal);
+  const split = (text: string) => text.split(path.sep === '\\' ? /[\\/]/ : '/');
 
+  let current = path.dirname(link);
+  const pending = [path.basename(link)];
   // Linux stops following symlinks after 40 hops.
-  let current = link;
-  for (let hops = 0; hops < 40; hops += 1) {
-    let located: string;
-    try {
-      // oxlint-disable-next-line no-await-in-loop -- each link is followed in order
-      const target = path.resolve(path.dirname(current), await fs.promises.readlink(current));
-      // The target's directory is resolved too, since it may be reached through another symlink.
-      // oxlint-disable-next-line no-await-in-loop -- each link is followed in order
-      located = path.join(await locateExisting(path.dirname(target), fs), path.basename(target));
-    } catch {
-      return 'outside';
+  let hops = 0;
+
+  while (pending.length > 0) {
+    const part = pending.shift();
+    if (part === '' || part === '.') {
+      continue;
     }
 
-    if (!isInsideRoot(rootReal, located)) {
+    if (part === '..') {
+      current = path.dirname(current);
+      if (!allowed(current)) {
+        return 'outside';
+      }
+
+      continue;
+    }
+
+    const next = path.join(current, part);
+    if (!allowed(next)) {
       return 'outside';
     }
 
     let stat: NodeFs.Stats;
     try {
-      // oxlint-disable-next-line no-await-in-loop -- each link is followed in order
-      stat = await fs.promises.lstat(located);
+      // oxlint-disable-next-line no-await-in-loop -- each component is checked in order
+      stat = await fs.promises.lstat(next);
     } catch (err) {
-      return isEnoent(err) ? 'missing' : 'outside';
+      return inside(next) && (isEnoent(err) || isCode(err, 'ENOTDIR')) ? 'missing' : 'outside';
     }
 
-    if (!stat.isSymbolicLink()) {
-      // The file appeared after the lookup failed.
-      return 'missing';
+    if (stat.isSymbolicLink()) {
+      hops += 1;
+      if (hops > 40) {
+        return 'outside';
+      }
+
+      let text: string;
+      try {
+        // oxlint-disable-next-line no-await-in-loop -- only reached for a symlink
+        text = await fs.promises.readlink(next);
+      } catch {
+        return 'outside';
+      }
+
+      // A relative target continues from the link's directory, an absolute one from its root.
+      if (path.isAbsolute(text)) {
+        const { root } = path.parse(text);
+        current = root;
+        text = text.slice(root.length);
+      }
+
+      pending.unshift(...split(text));
+      continue;
     }
 
-    current = located;
+    if (pending.some(rest => rest !== '' && rest !== '.') && !stat.isDirectory()) {
+      return inside(next) ? 'missing' : 'outside';
+    }
+
+    current = next;
   }
 
-  return 'outside';
+  // Every component exists, so the file appeared after the lookup failed.
+  return inside(current) ? 'missing' : 'outside';
 }
 
 /**

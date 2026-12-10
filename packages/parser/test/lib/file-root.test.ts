@@ -276,6 +276,49 @@ describe('filesystem `$ref` root', () => {
     expect(missing).toMatchObject({ ioErrorCode: OUTSIDE_ROOT_ERROR_CODE });
   });
 
+  it('should follow a symlinked directory before `..` in a dangling link, as the kernel does', async () => {
+    const codes: unknown[] = [];
+    for (const exists of [true, false]) {
+      const root = makeDir('oas-file-root-');
+      const outside = makeDir('oas-file-root-outside-');
+      fs.mkdirSync(path.join(outside, 'sub'));
+      if (exists) {
+        fs.writeFileSync(path.join(outside, 'secret.json'), JSON.stringify(secretContents));
+      }
+
+      fs.symlinkSync(path.join(outside, 'sub'), path.join(root, 'alias'));
+      // Written as if it stayed in the root, but `alias/..` is `outside`, not the root.
+      fs.symlinkSync('./alias/../secret.json', path.join(root, 'a.json'));
+
+      // oxlint-disable-next-line no-await-in-loop -- each case uses its own fixture
+      const thrown = await dereference(writeSpec(root, './a.json')).catch((err: unknown) => err);
+      codes.push((thrown as ResolverError).ioErrorCode);
+    }
+
+    expect(codes).toStrictEqual([OUTSIDE_ROOT_ERROR_CODE, OUTSIDE_ROOT_ERROR_CODE]);
+  });
+
+  it('should not reveal whether a directory outside the root exists through a dangling link', async () => {
+    const codes: unknown[] = [];
+    for (const exists of [true, false]) {
+      const root = fs.realpathSync(makeDir('oas-file-root-'));
+      const outside = fs.realpathSync(makeDir('oas-file-root-outside-'));
+      if (exists) {
+        fs.mkdirSync(path.join(outside, 'dir'));
+      }
+
+      // Passes through `outside/dir` and comes back into the root for a file that doesn't exist.
+      const target = [outside, 'dir', '..', '..', path.basename(root), 'missing.json'].join(path.sep);
+      fs.symlinkSync(target, path.join(root, 'a.json'));
+
+      // oxlint-disable-next-line no-await-in-loop -- each case uses its own fixture
+      const thrown = await dereference(writeSpec(root, './a.json')).catch((err: unknown) => err);
+      codes.push((thrown as ResolverError).ioErrorCode);
+    }
+
+    expect(codes).toStrictEqual([OUTSIDE_ROOT_ERROR_CODE, OUTSIDE_ROOT_ERROR_CODE]);
+  });
+
   it('should report a dangling chain of symlinks that ends inside the root as a missing file', async () => {
     const root = makeDir('oas-file-root-');
     fs.mkdirSync(path.join(root, 'nested'));
