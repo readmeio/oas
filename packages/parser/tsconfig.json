@@ -10,7 +10,9 @@
     ],
 
     // TypeScript 7 enables `strict` by default but this package has not yet been migrated to it.
-    "strict": false
+    "strict": false,
+
+    "types": ["node"]
   },
   "include": ["./src/**/*"],
   "exclude": ["dist"]

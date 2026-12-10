@@ -1,7 +1,8 @@
 // oxlint-disable jest/no-conditional-expect
-import type { ParserOptions, OpenAPI30Document } from '@readme/openapi-parser';
+import type { ParserOptions, OpenAPIDocument } from '@readme/openapi-parser';
 
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 import petstoreSwagger from '@readme/oas-examples/2.0/json/petstore.json' with { type: 'json' };
@@ -60,6 +61,29 @@ vi.mock(import('undici'), async importOriginal => {
 type ValidateOptions = Required<Parameters<OASNormalize['validate']>[0]>;
 
 const __dirname = import.meta.dirname;
+
+function specWithRef(ref: string) {
+  return {
+    openapi: '3.1.0',
+    info: { title: 'File root', version: '1.0.0' },
+    paths: {
+      '/pets': {
+        get: {
+          responses: {
+            '200': {
+              description: 'ok',
+              content: {
+                'application/json': {
+                  schema: { $ref: ref },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+  };
+}
 
 describe('OASNormalize', () => {
   describe('.load()', () => {
@@ -222,7 +246,13 @@ describe('OASNormalize', () => {
         });
 
         it('should reject if `enablePaths` is not set', async () => {
-          const o = new OASNormalize(yaml);
+          // Nothing is resolved against the working directory until local files are allowed.
+          const resolve = vi.spyOn(path, 'resolve');
+          const o = new OASNormalize(yaml, { pathsRoot: './specs' });
+
+          expect(resolve).not.toHaveBeenCalled();
+
+          resolve.mockRestore();
 
           await expect(o.load()).rejects.toThrow('Use `opts.enablePaths` to enable accessing local files.');
         });
@@ -296,6 +326,18 @@ describe('OASNormalize', () => {
               'Unable to resolve $ref pointer "file:///etc/passwd"',
             );
           });
+
+          it('should not allow `pathsRoot` to re-enable filesystem `$ref`s when `enablePaths` is disabled', async () => {
+            const root = fs.mkdtempSync(path.join(os.tmpdir(), 'oas-normalize-root-'));
+
+            try {
+              const o = new OASNormalize(spec, { enablePaths: false, pathsRoot: root });
+
+              await expect(o.validate()).rejects.toThrow('Unable to resolve $ref pointer "file:///etc/passwd"');
+            } finally {
+              fs.rmSync(root, { recursive: true, force: true });
+            }
+          });
         });
       });
     });
@@ -319,7 +361,7 @@ describe('OASNormalize', () => {
         const yaml = require.resolve('./__fixtures__/quirks/yaml-date.yaml');
         const o = new OASNormalize(fs.readFileSync(yaml, 'utf8'));
 
-        const s = (await o.load()) as unknown as OpenAPI30Document;
+        const s = (await o.load()) as unknown as OpenAPIDocument;
 
         expect(s.info.version).toStrictEqual(expect.any(String));
       });
@@ -327,25 +369,11 @@ describe('OASNormalize', () => {
   });
 
   describe('.bundle()', () => {
-    /**
-     * @note only tests that require `process.chdir()` should be in this block.
-     */
     describe('external schema', () => {
-      let originalCwd: string;
-
-      beforeEach(() => {
-        originalCwd = process.cwd();
-      });
-
-      afterEach(() => {
-        process.chdir(originalCwd);
-      });
-
       it('should bundle an external schema in', async () => {
         const contents = require.resolve('./__fixtures__/bundle/definition.json');
-        process.chdir(path.dirname(contents));
         const o = new OASNormalize(contents, { enablePaths: true });
-        const bundled = (await o.bundle()) as OpenAPI30Document;
+        const bundled = (await o.bundle()) as OpenAPIDocument;
 
         expect(bundled.components?.requestBodies?.Pet).toStrictEqual({
           description: 'Pet object that needs to be added to the store',
@@ -377,7 +405,7 @@ describe('OASNormalize', () => {
     describe('Postman support', () => {
       it('should convert a Postman collection if supplied', async () => {
         const o = new OASNormalize(structuredClone(postman));
-        const bundled = (await o.bundle()) as OpenAPI30Document;
+        const bundled = (await o.bundle()) as OpenAPIDocument;
 
         // There's nothing to bundle in a Postman collection so we're really just testing here if it
         // was properly converted to an OpenAPI definition.
@@ -464,7 +492,7 @@ describe('OASNormalize', () => {
       });
 
       const o = new OASNormalize(structuredClone(petstore));
-      const dereferenced = (await o.dereference()) as OpenAPI30Document;
+      const dereferenced = (await o.dereference()) as OpenAPIDocument;
 
       expect(dereferenced?.paths?.['/pet']?.post?.requestBody).toStrictEqual({
         description: 'Pet object that needs to be added to the store',
@@ -479,7 +507,7 @@ describe('OASNormalize', () => {
     describe('Postman support', () => {
       it('should convert a Postman collection if supplied', async () => {
         const o = new OASNormalize(structuredClone(postman));
-        const dereferenced = (await o.dereference()) as OpenAPI30Document;
+        const dereferenced = (await o.dereference()) as OpenAPIDocument;
 
         expect(dereferenced?.paths?.['/v2/pet']?.post?.requestBody).toStrictEqual({
           content: {
@@ -514,7 +542,7 @@ describe('OASNormalize', () => {
               },
             });
 
-            const dereferenced = (await o.dereference()) as OpenAPI30Document;
+            const dereferenced = (await o.dereference()) as OpenAPIDocument;
 
             expect(dereferenced?.components?.schemas?.ErrorMessage).toMatchObject({
               properties: expect.objectContaining({
@@ -549,7 +577,7 @@ describe('OASNormalize', () => {
         });
 
         const o = new OASNormalize(structuredClone(petstore));
-        const dereferenced = (await o.deref()) as OpenAPI30Document;
+        const dereferenced = (await o.deref()) as OpenAPIDocument;
 
         expect(dereferenced?.paths?.['/pet']?.post?.requestBody).toStrictEqual({
           description: 'Pet object that needs to be added to the store',
@@ -852,6 +880,319 @@ describe('OASNormalize', () => {
         specification: 'swagger',
         version: '2.0',
       });
+    });
+  });
+
+  describe('filesystem `$ref` root', () => {
+    const secretContents = 'SECRET_CONTENT_12345';
+    const directories: string[] = [];
+
+    function makeDir(): string {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'oas-normalize-root-'));
+      directories.push(dir);
+      return dir;
+    }
+
+    afterEach(() => {
+      for (const dir of directories) {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+
+      directories.length = 0;
+    });
+
+    it('should refuse filesystem `$ref`s from an inline definition when `pathsRoot` is omitted', async () => {
+      const o = new OASNormalize(specWithRef('/etc/passwd'), { enablePaths: true });
+
+      await expect(o.dereference()).rejects.toThrow(/filesystem references require a root directory/i);
+    });
+
+    it('should resolve a relative `$ref` from an inline definition against `pathsRoot`', async () => {
+      const root = makeDir();
+      const pet = { type: 'object', title: 'Pet' };
+      fs.writeFileSync(path.join(root, 'pet.json'), JSON.stringify(pet));
+
+      const dereferenced = await new OASNormalize(specWithRef('./pet.json'), {
+        enablePaths: true,
+        pathsRoot: root,
+      }).dereference();
+
+      expect(dereferenced).toMatchObject({
+        paths: { '/pets': { get: { responses: { '200': { content: { 'application/json': { schema: pet } } } } } } },
+      });
+    });
+
+    it('should keep the entry file and `pathsRoot` after the working directory changes', async () => {
+      const root = makeDir();
+      const pet = { type: 'object', title: 'Pet' };
+      fs.writeFileSync(path.join(root, 'pet.json'), JSON.stringify(pet));
+      fs.writeFileSync(path.join(root, 'openapi.json'), JSON.stringify(specWithRef('./pet.json')));
+
+      const elsewhere = makeDir();
+      fs.writeFileSync(path.join(elsewhere, 'openapi.json'), JSON.stringify(specWithRef('/etc/passwd')));
+      fs.writeFileSync(path.join(elsewhere, 'pet.json'), JSON.stringify({ title: secretContents }));
+
+      const previous = process.cwd();
+      try {
+        process.chdir(root);
+        const o = new OASNormalize('openapi.json', { enablePaths: true, pathsRoot: '.' });
+        process.chdir(elsewhere);
+
+        const dereferenced = await o.dereference();
+
+        expect(dereferenced).toMatchObject({
+          paths: { '/pets': { get: { responses: { '200': { content: { 'application/json': { schema: pet } } } } } } },
+        });
+        expect(JSON.stringify(dereferenced)).not.toContain(secretContents);
+      } finally {
+        process.chdir(previous);
+      }
+    });
+
+    it('should load a spec whose directory name contains a hash or a percent escape', async () => {
+      const parent = makeDir();
+
+      for (const name of ['specs#v1', '%2e%2e']) {
+        const dir = path.join(parent, name);
+        fs.mkdirSync(dir);
+        const pet = { type: 'object', title: name };
+        fs.writeFileSync(path.join(dir, 'pet.json'), JSON.stringify(pet));
+        const spec = path.join(dir, 'openapi.json');
+        fs.writeFileSync(spec, JSON.stringify(specWithRef('./pet.json')));
+
+        // oxlint-disable-next-line no-await-in-loop -- each directory name is a separate case
+        const dereferenced = await new OASNormalize(spec, { enablePaths: true }).dereference();
+
+        expect(dereferenced).toMatchObject({
+          paths: { '/pets': { get: { responses: { '200': { content: { 'application/json': { schema: pet } } } } } } },
+        });
+      }
+    });
+
+    it('should read a sibling `$ref` inside the entry file directory', async () => {
+      const root = makeDir();
+      const pet = { type: 'object', title: 'Pet' };
+      fs.writeFileSync(path.join(root, 'pet.json'), JSON.stringify(pet));
+      const spec = path.join(root, 'openapi.json');
+      fs.writeFileSync(spec, JSON.stringify(specWithRef('./pet.json')));
+
+      const dereferenced = await new OASNormalize(spec, { enablePaths: true }).dereference();
+
+      expect(dereferenced).toMatchObject({
+        paths: { '/pets': { get: { responses: { '200': { content: { 'application/json': { schema: pet } } } } } } },
+      });
+    });
+
+    it('should refuse absolute paths, file URLs, and relatives that leave `pathsRoot`', async () => {
+      const root = makeDir();
+      const outside = makeDir();
+      fs.writeFileSync(path.join(outside, 'secret.json'), JSON.stringify(secretContents));
+      fs.writeFileSync(path.join(root, 'pet.json'), JSON.stringify({ type: 'string', title: 'Pet' }));
+
+      const refs = [
+        '/etc/passwd',
+        'file:///etc/passwd',
+        path.join(outside, 'secret.json'),
+        `../${path.basename(outside)}/secret.json`,
+      ];
+
+      await Promise.all(
+        refs.map(ref =>
+          expect(new OASNormalize(specWithRef(ref), { enablePaths: true, pathsRoot: root }).bundle()).rejects.toThrow(
+            /outside the allowed directory/i,
+          ),
+        ),
+      );
+    });
+
+    it('should refuse `fileRoot` and `fileBase` passed to `validate({ parser })`', async () => {
+      const root = makeDir();
+      const o = new OASNormalize(specWithRef('./pet.json'), { enablePaths: true, pathsRoot: root });
+
+      await expect(o.validate({ parser: { resolve: { fileRoot: '/' } } })).rejects.toThrow(
+        /`parser.resolve.fileRoot` is not supported.*`pathsRoot`/,
+      );
+      // @ts-expect-error -- the types require `fileRoot` with `fileBase`; this checks the runtime guard.
+      await expect(o.validate({ parser: { resolve: { fileBase: '/api.json' } } })).rejects.toThrow(
+        /`parser.resolve.fileBase` is not supported/,
+      );
+    });
+
+    it('should allow a `$ref` above the entry file when `pathsRoot` contains it', async () => {
+      const root = makeDir();
+      const nested = path.join(root, 'specs');
+      fs.mkdirSync(nested);
+      const shared = { type: 'string', title: 'Shared' };
+      fs.writeFileSync(path.join(root, 'shared.json'), JSON.stringify(shared));
+      const spec = path.join(nested, 'openapi.json');
+      fs.writeFileSync(spec, JSON.stringify(specWithRef('../shared.json')));
+
+      await expect(new OASNormalize(spec, { enablePaths: true }).dereference()).rejects.toThrow(
+        /outside the allowed directory/i,
+      );
+
+      const dereferenced = await new OASNormalize(spec, { enablePaths: true, pathsRoot: root }).dereference();
+
+      expect(dereferenced).toMatchObject({
+        paths: { '/pets': { get: { responses: { '200': { content: { 'application/json': { schema: shared } } } } } } },
+      });
+    });
+
+    it('should reject an entry file outside `pathsRoot` before reading it', async () => {
+      const root = makeDir();
+      const outside = makeDir();
+      const secret = path.join(outside, 'secret.json');
+      fs.writeFileSync(secret, JSON.stringify({ openapi: '3.1.0', info: { title: secretContents, version: '1' } }));
+
+      const o = new OASNormalize(secret, { enablePaths: true, pathsRoot: root });
+
+      await expect(o.load()).rejects.toThrow(`File "${secret}" is outside the allowed directory.`);
+      await expect(o.load()).rejects.not.toThrow(secretContents);
+    });
+
+    it('should reject a symlink entry that realpaths outside `pathsRoot`', async () => {
+      const root = makeDir();
+      const outside = makeDir();
+      const secret = path.join(outside, 'secret.json');
+      fs.writeFileSync(secret, JSON.stringify(secretContents));
+      const link = path.join(root, 'openapi.json');
+      fs.symlinkSync(secret, link);
+
+      const o = new OASNormalize(link, { enablePaths: true, pathsRoot: root });
+
+      await expect(o.load()).rejects.toThrow(/outside the allowed directory/i);
+    });
+
+    it('should read a symlink entry whose target stays inside `pathsRoot`', async () => {
+      const root = makeDir();
+      fs.mkdirSync(path.join(root, 'v2'));
+      const target = path.join(root, 'v2', 'openapi.json');
+      fs.writeFileSync(
+        target,
+        JSON.stringify({ openapi: '3.0.3', info: { title: 'Linked', version: '1.0.0' }, paths: {} }),
+      );
+      const link = path.join(root, 'openapi.json');
+      fs.symlinkSync(target, link);
+
+      const o = new OASNormalize(link, { enablePaths: true, pathsRoot: root });
+
+      await expect(o.load()).resolves.toMatchObject({ info: { title: 'Linked' } });
+    });
+
+    it('should resolve `$ref`s next to the target of a symlinked entry', async () => {
+      const root = makeDir();
+      fs.mkdirSync(path.join(root, 'v2'));
+      const target = path.join(root, 'v2', 'openapi.json');
+      fs.writeFileSync(
+        target,
+        JSON.stringify({
+          openapi: '3.0.3',
+          info: { title: 'Linked', version: '1.0.0' },
+          paths: {},
+          components: { schemas: { Pet: { $ref: './pet.json' } } },
+        }),
+      );
+      fs.writeFileSync(path.join(root, 'v2', 'pet.json'), JSON.stringify({ type: 'object', title: 'v2 pet' }));
+      const link = path.join(root, 'openapi.json');
+      fs.symlinkSync(target, link);
+
+      await expect(new OASNormalize(link, { enablePaths: true, pathsRoot: root }).dereference()).resolves.toMatchObject(
+        {
+          components: { schemas: { Pet: { title: 'v2 pet' } } },
+        },
+      );
+
+      await expect(new OASNormalize(link, { enablePaths: true }).dereference()).resolves.toMatchObject({
+        components: { schemas: { Pet: { title: 'v2 pet' } } },
+      });
+    });
+
+    it('should bundle a symlinked entry outside `pathsRoot` whose target is inside it', async () => {
+      const root = makeDir();
+      const elsewhere = makeDir();
+      const target = path.join(root, 'openapi.json');
+      fs.writeFileSync(
+        target,
+        JSON.stringify({
+          openapi: '3.0.3',
+          info: { title: 'Linked', version: '1.0.0' },
+          paths: {},
+          components: { schemas: { Pet: { $ref: './pet.json' } } },
+        }),
+      );
+      fs.writeFileSync(path.join(root, 'pet.json'), JSON.stringify({ type: 'object', title: 'root pet' }));
+      const link = path.join(elsewhere, 'openapi.json');
+      fs.symlinkSync(target, link);
+
+      const o = new OASNormalize(link, { enablePaths: true, pathsRoot: root });
+
+      await expect(o.load()).resolves.toMatchObject({ info: { title: 'Linked' } });
+      await expect(o.bundle()).resolves.toMatchObject({ info: { title: 'Linked' } });
+      await expect(o.validate()).resolves.toMatchObject({ valid: true });
+    });
+
+    it('should pick up a symlinked entry that appears after a failed first call', async () => {
+      const root = makeDir();
+      const link = path.join(root, 'openapi.json');
+      const o = new OASNormalize(link, { enablePaths: true });
+
+      await expect(o.bundle()).rejects.toThrow(/ENOENT|no such file/i);
+
+      fs.mkdirSync(path.join(root, 'v2'));
+      const target = path.join(root, 'v2', 'openapi.json');
+      fs.writeFileSync(
+        target,
+        JSON.stringify({
+          openapi: '3.0.3',
+          info: { title: 'Linked', version: '1.0.0' },
+          paths: {},
+          components: { schemas: { Pet: { $ref: './pet.json' } } },
+        }),
+      );
+      fs.writeFileSync(path.join(root, 'v2', 'pet.json'), JSON.stringify({ type: 'object', title: 'v2 pet' }));
+      fs.symlinkSync(target, link);
+
+      await expect(o.dereference()).resolves.toMatchObject({
+        components: { schemas: { Pet: { title: 'v2 pet' } } },
+      });
+    });
+
+    it('should refuse `parser.resolve.fileRoot` and `parser.resolve.fileBase` in favor of `pathsRoot`', () => {
+      expect(() => new OASNormalize({}, { enablePaths: true, parser: { resolve: { fileRoot: '/specs' } } })).toThrow(
+        /`parser.resolve.fileRoot` is not supported.*`pathsRoot`/,
+      );
+      expect(
+        // @ts-expect-error -- the types require `fileRoot` with `fileBase`; this checks the runtime guard.
+        () => new OASNormalize({}, { enablePaths: true, parser: { resolve: { fileBase: '/specs/api.json' } } }),
+      ).toThrow(/`parser.resolve.fileBase` is not supported/);
+    });
+
+    it('should refuse an empty `pathsRoot` instead of treating it as unset', () => {
+      expect(() => new OASNormalize({}, { enablePaths: true, pathsRoot: '' })).toThrow(
+        '`pathsRoot` cannot be an empty string. Use `.` for the working directory.',
+      );
+    });
+
+    it('should reject from `load()`, not the constructor, when `pathsRoot` is missing or is not a directory', async () => {
+      const missing = path.join(os.tmpdir(), 'oas-normalize-missing-root');
+
+      expect(() => new OASNormalize('{}', { enablePaths: true, pathsRoot: missing })).not.toThrow();
+      await expect(new OASNormalize('{}', { enablePaths: true, pathsRoot: missing }).load()).rejects.toThrow(
+        /not accessible/i,
+      );
+
+      const file = path.join(makeDir(), 'not-a-directory');
+      fs.writeFileSync(file, 'x');
+
+      await expect(new OASNormalize('{}', { enablePaths: true, pathsRoot: file }).load()).rejects.toThrow(
+        /not a directory/i,
+      );
+    });
+
+    it('should ignore a missing `pathsRoot` when `enablePaths` is off', async () => {
+      const o = new OASNormalize('{}', { pathsRoot: path.join(os.tmpdir(), 'oas-normalize-missing-root') });
+
+      await expect(o.load()).resolves.toStrictEqual({});
     });
   });
 });

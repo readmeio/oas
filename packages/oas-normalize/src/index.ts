@@ -8,12 +8,14 @@ import type {
 } from '@readme/openapi-parser';
 
 import fs from 'node:fs';
+import path from 'node:path';
 
 import { parse, bundle, compileErrors, dereference, validate, ResolverError } from '@readme/openapi-parser';
 import postmanToOpenAPI from '@readme/postman-to-openapi';
 import converter from 'swagger2openapi';
 
 import { ValidationError } from './lib/errors.js';
+import { assertNoParserFileRoot, assertPathsRoot, readEntryInsideRoot } from './lib/file-root.js';
 import {
   getAPIDefinitionType,
   getType,
@@ -36,6 +38,24 @@ export default class OASNormalize {
 
   opts: Options;
 
+  /**
+   * Absolute path of a filesystem entry file, captured at construction so a later `chdir` does not
+   * move relative `$ref` resolution.
+   */
+  private entryPath?: string;
+
+  /**
+   * `entryPath` with symlinks resolved, looked up on first use. Relative `$ref`s and the default
+   * root follow the entry file's target, the same way the parser treats a symlinked source.
+   */
+  private entryRealPath?: Promise<string>;
+
+  /**
+   * Absolute path of `pathsRoot`, captured at construction so a later `chdir` does not move it.
+   * It is checked on the first `load()`, not here, so construction never touches the filesystem.
+   */
+  private pathsRootPath?: string;
+
   type: ReturnType<typeof getType>;
 
   constructor(file: any, opts?: Options) {
@@ -49,12 +69,31 @@ export default class OASNormalize {
 
     if (!this.opts.parser) this.opts.parser = {};
     if (!this.opts.parser.resolve) this.opts.parser.resolve = {};
+    assertNoParserFileRoot(this.opts.parser.resolve);
+
+    // An empty string would otherwise be skipped as if `pathsRoot` were unset, and the default root
+    // used without a word.
+    if (this.opts.pathsRoot === '') {
+      throw new Error('`pathsRoot` cannot be an empty string. Use `.` for the working directory.');
+    }
+
     this.opts.parser.resolve = {
       ...this.opts.parser.resolve,
       file: Boolean(this.opts.enablePaths),
     };
 
     this.type = getType(this.file);
+
+    // Only resolved when local files are allowed, so a browser build never reaches `node:path` here.
+    if (this.opts.enablePaths) {
+      if (this.opts.pathsRoot) {
+        this.pathsRootPath = path.resolve(this.opts.pathsRoot);
+      }
+
+      if (this.type === 'path' && typeof this.file === 'string') {
+        this.entryPath = path.resolve(this.file);
+      }
+    }
 
     this.cache = {
       load: false,
@@ -69,6 +108,12 @@ export default class OASNormalize {
    */
   async load(): Promise<Record<string, unknown>> {
     if (this.cache.load) return this.cache.load;
+
+    // A missing `pathsRoot` is reported here rather than from the constructor, and only when it
+    // could be used.
+    if (this.opts.enablePaths && this.pathsRootPath) {
+      assertPathsRoot(this.pathsRootPath);
+    }
 
     const resolve = (obj: Parameters<typeof stringToJSON>[0]) => {
       const ret = stringToJSON(obj);
@@ -128,12 +173,20 @@ export default class OASNormalize {
       }
 
       case 'path': {
-        // Load a local file
+        // Load a local file. `entryPath` was resolved in the constructor, so a later `chdir`
+        // cannot point this read at a different file than the jail was built for.
         if (!this.opts.enablePaths) {
           throw new Error('Use `opts.enablePaths` to enable accessing local files.');
         }
 
-        const contents = fs.readFileSync(this.file).toString();
+        const entry = this.entryPath;
+        if (!entry) {
+          throw new Error('Could not load this file.');
+        }
+
+        const contents = this.pathsRootPath
+          ? await readEntryInsideRoot(entry, this.pathsRootPath)
+          : fs.readFileSync(entry).toString();
         if (!contents.trim()) {
           throw new Error('No file contents found.');
         }
@@ -143,6 +196,25 @@ export default class OASNormalize {
       default:
         throw new Error('Could not load this file.');
     }
+  }
+
+  /**
+   * Real path of the entry file, or `entryPath` itself when it cannot be resolved (the read then
+   * reports the problem).
+   */
+  private async realEntryPath(): Promise<string | undefined> {
+    const entry = this.entryPath;
+    if (!entry) {
+      return;
+    }
+
+    // Only a successful lookup is kept: an entry file that is missing now may exist (or become a
+    // symlink) by the next call.
+    this.entryRealPath ??= fs.promises.realpath(entry).catch(() => {
+      this.entryRealPath = undefined;
+      return entry;
+    });
+    return this.entryRealPath;
   }
 
   private static async convertPostmanToOpenAPI(schema: Record<string, unknown>) {
@@ -156,19 +228,40 @@ export default class OASNormalize {
    * Build parser options for bundle/dereference/validate.
    *
    */
-  private getParserOptions(overrides?: ParserOptions): ParserOptions {
+  private async getParserOptions(overrides?: ParserOptions): Promise<ParserOptions> {
+    const entry = this.opts.enablePaths ? await this.realEntryPath() : undefined;
     const base = this.opts.parser || {};
-    const merged: ParserOptions = {
-      ...base,
-      ...overrides,
-      resolve: {
-        ...base.resolve,
-        ...overrides?.resolve,
-        file: Boolean(this.opts.enablePaths),
-      },
+    const resolve: NonNullable<ParserOptions['resolve']> = {
+      ...base.resolve,
+      ...overrides?.resolve,
+      file: false,
     };
 
-    return merged;
+    if (this.opts.enablePaths) {
+      const fileRoot = this.pathsRootPath ?? (entry ? path.dirname(entry) : undefined);
+      resolve.file = true;
+
+      if (fileRoot) {
+        resolve.fileRoot = fileRoot;
+      } else {
+        delete resolve.fileRoot;
+      }
+
+      if (entry) {
+        resolve.fileBase = entry;
+      } else {
+        delete resolve.fileBase;
+      }
+    } else {
+      delete resolve.fileRoot;
+      delete resolve.fileBase;
+    }
+
+    return {
+      ...base,
+      ...overrides,
+      resolve,
+    };
   }
 
   /**
@@ -177,7 +270,7 @@ export default class OASNormalize {
    */
   async bundle(): Promise<APIDocument> {
     if (this.cache.bundle) return this.cache.bundle;
-    const parserOptions = this.getParserOptions();
+    const parserOptions = await this.getParserOptions();
 
     return this.load()
       .then(schema => {
@@ -203,7 +296,7 @@ export default class OASNormalize {
    */
   async dereference(): Promise<APIDocument> {
     if (this.cache.deref) return this.cache.deref;
-    const parserOptions = this.getParserOptions();
+    const parserOptions = await this.getParserOptions();
 
     return this.load()
       .then(schema => {
@@ -296,7 +389,8 @@ export default class OASNormalize {
     } = {},
   ): Promise<ValidationResult> {
     const shouldThrowIfInvalid = opts.shouldThrowIfInvalid ?? true;
-    const parserOptions = this.getParserOptions(opts.parser);
+    assertNoParserFileRoot(opts.parser?.resolve);
+    const parserOptions = await this.getParserOptions(opts.parser);
     if (!parserOptions.validate) parserOptions.validate = {};
     if (!parserOptions.validate.errors) parserOptions.validate.errors = {};
 

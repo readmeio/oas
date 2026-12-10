@@ -247,3 +247,26 @@ const api = await parse(myAPI);
 
 console.log('API name: %s, Version: %s', api.info.title, api.info.version);
 ```
+
+### Filesystem `$ref`s
+
+Local `$ref`s, including `file://` URLs, are only resolved if you set `resolve.file: true` or pass a file path as the API definition. They can only read files inside `resolve.fileRoot`. If the API definition is a file path, `fileRoot` defaults to that file's directory. An inline definition has no default, so set `fileRoot` yourself:
+
+```ts
+import { bundle } from '@readme/openapi-parser';
+
+const api = await bundle(spec, {
+  resolve: {
+    file: true,
+    fileRoot: './specs',
+  },
+});
+```
+
+A `$ref` that points outside `fileRoot` is rejected, whether it's an absolute path, a `file://` URL, a `../` path or a symlink. A symlink whose target is inside `fileRoot` works.
+
+For an inline definition, `resolve.fileBase` sets the path that relative `$ref`s resolve from. It needs `fileRoot` to be set, and has to be inside it.
+
+If the API definition file is a symlink, it's read from its target and `fileRoot` defaults to the target's directory. In a symlink farm like Bazel runfiles, where files link into different directories, set `fileRoot` to a directory that contains all of the targets.
+
+`fileRoot` stops a `$ref` in an untrusted API definition from reading files outside of it. It doesn't stop another process from swapping a directory inside `fileRoot` for a symlink while a file is being read, so don't use a directory that untrusted users can write to.

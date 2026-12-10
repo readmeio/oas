@@ -192,6 +192,26 @@ For security reasons, you need to opt into allowing fetching by a local path. To
 const oas = new OASNormalize('./petstore.json', { enablePaths: true });
 ```
 
+Local `$ref`s can only read files inside a root directory. If you pass a file path, the root is that file's directory, so `./pet.json` next to it works but `../`, `/etc/passwd` and `file:///etc/passwd` don't. To use a different directory, set `pathsRoot`. For example, if `./specs/v1/petstore.json` has `$ref`s into `./specs/shared/`:
+
+```ts
+const oas = new OASNormalize('./specs/v1/petstore.json', {
+  enablePaths: true,
+  pathsRoot: './specs',
+});
+```
+
+You also need `pathsRoot` if you pass an object, string, buffer or URL that has local `$ref`s.
+
+A few things to know about `pathsRoot`:
+
+- The file you pass in has to be inside it. That file can be a symlink, as long as its target is inside `pathsRoot`. The same goes for a `$ref` that points to a symlink.
+- It's resolved against the working directory when you create the instance, so a later `chdir` doesn't change it.
+- If it doesn't exist or isn't a directory, `load()`, `validate()` and the other async methods reject. An empty string throws right away.
+- It stops a `$ref` in an untrusted API definition from reading files outside of it. It doesn't stop another process from changing files inside it while they're being read, so don't use a directory that untrusted users can write to.
+
+`oas-normalize` sets the parser's `resolve.fileRoot` and `resolve.fileBase` options itself, so passing either one in `parser.resolve` throws an error. Use `pathsRoot` instead. The same goes for the deprecated `validate({ parser })` option.
+
 ##### Colorized errors
 
 If you wish errors from `.validate()` to be styled and colorized, supply `colorizeErrors: true` to the class instance:

@@ -3,6 +3,13 @@ import type { APIDocument, ErrorDetails, ParserOptions, ValidationResult, Warnin
 import { $RefParser, dereferenceInternal, MissingPointerError } from '@apidevtools/json-schema-ref-parser';
 
 import { isOpenAPI, isSwagger } from './lib/assertions.js';
+import {
+  absoluteFileOptions,
+  assertSourceInsideRoot,
+  hasNodeBuiltins,
+  realSourcePath,
+  resolveCallerBasePath,
+} from './lib/file-root.js';
 import { stripOrphanedIds } from './repair.js';
 import { convertOptionsForParser, normalizeArguments, repairSchema } from './util.js';
 import { validateSchema } from './validators/schema.js';
@@ -13,8 +20,47 @@ export { ResolverError } from '@apidevtools/json-schema-ref-parser';
 export type { ErrorDetails, ParserOptions, ValidationResult, WarningDetails };
 export type { APIDocument, OpenAPIDocument, SwaggerDocument } from './types.js';
 
-function isFilesystemPathSource(api: unknown): boolean {
-  return typeof api === 'string' && !/^https?:\/\//i.test(api);
+/**
+ * Whether the API source is a local file. A browser has no filesystem, so every string source is a
+ * URL there.
+ */
+function isFilesystemPathSource(api: unknown): api is string {
+  return typeof api === 'string' && !/^https?:\/\//i.test(api) && hasNodeBuiltins();
+}
+
+/**
+ * Options and base path shared by `parse`, `bundle`, `dereference`, and `validate`.
+ *
+ * A filesystem-path source keeps that path as its base, so sibling `$ref`s stay next to the file.
+ * An inline schema uses `fileBase` or `fileRoot` instead of the process working directory.
+ */
+async function argumentsForParser<S extends APIDocument>(
+  api: S | string,
+  callerOptions?: ParserOptions,
+): Promise<{
+  path: string;
+  schema: S | undefined;
+  parserOptions: ReturnType<typeof convertOptionsForParser>;
+}> {
+  // `fileRoot` and `fileBase` are made absolute once, before anything awaits, so the jail and the
+  // base URL cannot be resolved against different working directories.
+  const options = absoluteFileOptions(callerOptions);
+
+  // A source that is itself a symlink is read from its target, and its directory is the default
+  // root. The caller chose that path, so the link is not treated like a `$ref` symlink.
+  const sourcePath = isFilesystemPathSource(api) ? await realSourcePath(api) : undefined;
+  if (sourcePath !== undefined) {
+    await assertSourceInsideRoot(api as string, sourcePath, options);
+  }
+
+  const args = normalizeArguments<S>(sourcePath ?? api);
+  const parserOptions = convertOptionsForParser(options, {
+    allowFileResolution: sourcePath !== undefined,
+    sourcePath,
+  });
+  const path = await resolveCallerBasePath(api, args.path, options);
+
+  return { path, schema: args.schema, parserOptions };
 }
 
 /**
@@ -23,7 +69,9 @@ function isFilesystemPathSource(api: unknown): boolean {
  * objects leaves those sources throwing a spurious "Missing $ref pointer" when an orphaned `$id`
  * re-scopes a document-root `#/…` pointer.
  *
- * The original source path is preserved so relative file and HTTP `$ref`s still resolve.
+ * A filesystem source is replaced with its absolute real path, so relative file `$ref`s resolve
+ * next to the file it points to. A URL source is kept as given, so relative HTTP `$ref`s still
+ * resolve against it.
  */
 async function parseAndStripOrphanedIds<S extends APIDocument>(
   api: S | string,
@@ -33,21 +81,18 @@ async function parseAndStripOrphanedIds<S extends APIDocument>(
   schema: S;
   parserOptions: ReturnType<typeof convertOptionsForParser>;
 }> {
-  const args = normalizeArguments<S>(api);
-  const parserOptions = convertOptionsForParser(options, {
-    allowFileResolution: isFilesystemPathSource(api),
-  });
+  const prepared = await argumentsForParser(api, options);
 
-  if (args.schema) {
-    stripOrphanedIds(args.schema);
-    return { path: args.path, schema: args.schema, parserOptions };
+  if (prepared.schema) {
+    stripOrphanedIds(prepared.schema);
+    return { path: prepared.path, schema: prepared.schema, parserOptions: prepared.parserOptions };
   }
 
   const parser = new $RefParser<S>();
-  const schema = await parser.parse(args.path, args.schema, parserOptions);
+  const schema = await parser.parse(prepared.path, prepared.schema, prepared.parserOptions);
   stripOrphanedIds(schema);
 
-  return { path: args.path, schema, parserOptions };
+  return { path: prepared.path, schema, parserOptions: prepared.parserOptions };
 }
 
 /**
@@ -59,16 +104,13 @@ async function parseAndStripOrphanedIds<S extends APIDocument>(
  * @param options
  */
 export async function parse<S extends APIDocument = APIDocument>(api: S | string, options?: ParserOptions): Promise<S> {
-  const args = normalizeArguments<S>(api);
-  const parserOptions = convertOptionsForParser(options, {
-    allowFileResolution: isFilesystemPathSource(api),
-  });
+  const prepared = await argumentsForParser(api, options);
 
   const parser = new $RefParser<S>();
-  const schema = await parser.parse(args.path, args.schema, parserOptions);
+  const schema = await parser.parse(prepared.path, prepared.schema, prepared.parserOptions);
 
   // If necessary, repair the schema of any anomalies and quirks.
-  repairSchema(schema, args.path);
+  repairSchema(schema, typeof api === 'string' ? api : prepared.path);
 
   return schema;
 }
