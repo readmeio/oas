@@ -3511,20 +3511,53 @@ describe('Oas', () => {
         expect(oas.getDefinition()).toStrictEqual(definition);
       });
 
-      it('should remove an operation declared next to a `$ref` that does not resolve', () => {
-        const oas = Oas.init({
+      it.each([
+        ['does not exist', '#/components/pathItems/unknown'],
+        ['is external', './path-items.json#/singlePet'],
+        ['is empty', ''],
+        ['is only whitespace', '   '],
+        ['points back to itself', '#/paths/~1pet~1:id'],
+        ['points at an object prototype', '#/__proto__'],
+        ['points at something that is not an object', '#/info/title'],
+      ])('should not remove an operation declared next to a `$ref` that %s', (_, $ref) => {
+        const definition = {
           ...structuredClone(pathItemsComponentSpec),
           paths: {
             '/pet/:id': {
-              $ref: '#/components/pathItems/unknown',
+              $ref,
               get: { summary: 'Declared next to the `$ref`', responses: { 200: { description: 'OK' } } },
             },
           },
-        });
+        };
 
-        expect(oas.operation('/pet/:id', 'get').getSummary()).toBe('Declared next to the `$ref`');
-        expect(oas.removeOperation('/pet/:id', 'get')).toBe(true);
-        expect(oas.getDefinition().paths).toStrictEqual({ '/pet/:id': { $ref: '#/components/pathItems/unknown' } });
+        const oas = Oas.init(structuredClone(definition));
+
+        expect(oas.getPaths()['/pet/:id']).toStrictEqual({});
+        expect(oas.removeOperation('/pet/:id', 'get')).toBe(false);
+        expect(oas.getDefinition()).toStrictEqual(definition);
+      });
+
+      it('should not remove an operation declared next to a `$ref` within a chain that does not resolve', () => {
+        const definition = {
+          ...structuredClone(pathItemsComponentSpec),
+          paths: {
+            '/pet/:id': { $ref: '#/components/pathItems/alias' },
+          },
+          components: {
+            pathItems: {
+              alias: {
+                $ref: '#/components/pathItems/unknown',
+                get: { summary: 'Declared next to the `$ref`', responses: { 200: { description: 'OK' } } },
+              },
+            },
+          },
+        };
+
+        const oas = Oas.init(structuredClone(definition));
+
+        expect(oas.getPaths()['/pet/:id']).toStrictEqual({});
+        expect(oas.removeOperation('/pet/:id', 'get')).toBe(false);
+        expect(oas.getDefinition()).toStrictEqual(definition);
       });
 
       it('should remove the operation from another path that the `$ref` points to', () => {
@@ -3869,6 +3902,68 @@ describe('Oas', () => {
           '/pet': {
             put: { responses: { 200: { description: 'OK' } } },
           },
+        });
+      });
+
+      describe('given a webhook `$ref` that has operations declared next to it', () => {
+        const newPet = {
+          post: { summary: 'New pet', responses: { 200: { description: 'OK' } } },
+          delete: { responses: { 204: { description: 'No Content' } } },
+        };
+
+        const besideRef = {
+          post: { summary: 'Declared next to the `$ref`', responses: { 200: { description: 'OK' } } },
+          put: { responses: { 200: { description: 'OK' } } },
+        };
+
+        const createDefinition = ($ref: string) => ({
+          openapi: '3.1.0',
+          info: { version: '1.0.0', title: 'Webhook `$ref` with operations next to it' },
+          webhooks: {
+            newPet: { $ref, ...structuredClone(besideRef) },
+          },
+          components: {
+            pathItems: {
+              newPet: structuredClone(newPet),
+            },
+          },
+        });
+
+        it('should remove the operation that `.operation()` and `.getWebhooks()` return', () => {
+          const definition = createDefinition('#/components/pathItems/newPet');
+          const oas = Oas.init(structuredClone(definition));
+
+          expect(oas.operation('newPet', 'post', { isWebhook: true }).getSummary()).toBe('New pet');
+          expect(oas.removeWebhook('newPet', 'post')).toBe(true);
+
+          expect(Object.keys(oas.getWebhooks().newPet)).toStrictEqual(['delete']);
+          expect(oas.getDefinition()).toStrictEqual({
+            ...definition,
+            components: { pathItems: { newPet: { delete: newPet.delete } } },
+          });
+        });
+
+        it('should ignore an operation that is only declared next to a `$ref` that resolves', () => {
+          const definition = createDefinition('#/components/pathItems/newPet');
+          const oas = Oas.init(structuredClone(definition));
+
+          expect(Object.keys(oas.getWebhooks().newPet)).toStrictEqual(['post', 'delete']);
+          expect(oas.removeWebhook('newPet', 'put')).toBe(false);
+          expect(oas.getDefinition()).toStrictEqual(definition);
+        });
+
+        it.each([
+          ['does not exist', '#/components/pathItems/unknown'],
+          ['is external', './path-items.json#/newPet'],
+          ['is empty', ''],
+          ['points back to itself', '#/webhooks/newPet'],
+        ])('should not remove an operation declared next to a `$ref` that %s', (_, $ref) => {
+          const definition = createDefinition($ref);
+          const oas = Oas.init(structuredClone(definition));
+
+          expect(oas.getWebhooks().newPet).toStrictEqual({});
+          expect(oas.removeWebhook('newPet', 'post')).toBe(false);
+          expect(oas.getDefinition()).toStrictEqual(definition);
         });
       });
 

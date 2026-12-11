@@ -813,8 +813,11 @@ export default class Oas {
    * If the Path Item is a `$ref`, the operation is removed from the Path Item that it references,
    * which is where `.operation()` and `.getPaths()` read it from. That Path Item may be a component
    * or another path, and it may be shared, in which case the operation is removed from everything
-   * that references it. Operations declared next to a `$ref` that resolves are ignored, as they
-   * are by those accessors.
+   * that references it.
+   *
+   * Operations declared next to a `$ref` are never removed, whether or not the `$ref` resolves,
+   * because `.getPaths()` does not list them. `.operation()` does return one that is next to a
+   * `$ref` that is external or does not resolve, and that operation cannot be removed here.
    *
    * @see {@link https://spec.openapis.org/oas/v3.0.0.html#path-item-object}
    * @see {@link https://spec.openapis.org/oas/v3.1.0.html#path-item-object}
@@ -839,7 +842,7 @@ export default class Oas {
    * `additionalOperations` entries can be removed, the webhook itself stays in `webhooks` even when
    * its last operation is removed, and an operation that the webhook gets through a `$ref` is
    * removed from the referenced Path Item, which may be a component or a path, for everything that
-   * references it.
+   * references it. Operations declared next to a `$ref` are never removed.
    *
    * If the webhook is a Path Item `$ref`, removing the whole webhook only removes the `$ref` entry
    * from `webhooks`. The Path Item that it points to is left in place.
@@ -887,8 +890,8 @@ export default class Oas {
    * Delete an operation from a Path Item in `paths` or `webhooks`.
    *
    * A Path Item `$ref` is followed to the Path Item that it references, and the operation is
-   * deleted from that shared target. This is the same Path Item that `.operation()` and
-   * `.getPaths()` read operations from, so what they return is what gets removed.
+   * deleted from that shared target. This is the same Path Item that `.getPaths()` and
+   * `.getWebhooks()` read operations from, so what they list is what can be removed.
    *
    */
   private removeOperationFromPathItem(pathItems: object | undefined, name: string, method: OperationMethod): boolean {
@@ -912,23 +915,22 @@ export default class Oas {
    * Follow a Path Item `$ref` the way `dereferenceRef()` does, but return the Path Item that is
    * within the definition instead of a copy of it, so it can be modified.
    *
-   * A `$ref` that is external, circular, or does not resolve is returned as it is, which leaves
-   * any operations declared next to it reachable. `.operation()` reads those the same way.
+   * A `$ref` that is external, circular, or does not resolve has no Path Item to return. Operations
+   * declared next to a `$ref` are never treated as its Path Item, because `.getPaths()` and
+   * `.getWebhooks()` never list them.
    *
    */
   private resolvePathItemInPlace(pathItem: unknown): PathItemObject | undefined {
     const seenRefs = new Set<string>();
     let current = pathItem;
 
-    while (isRef(current) && !seenRefs.has(current.$ref)) {
-      seenRefs.add(current.$ref);
-
-      const target = findOwnRef(current.$ref, this.api);
-      if (target === undefined) {
-        break;
+    while (isRef(current)) {
+      if (seenRefs.has(current.$ref)) {
+        return undefined;
       }
 
-      current = target;
+      seenRefs.add(current.$ref);
+      current = findOwnRef(current.$ref, this.api);
     }
 
     return current && typeof current === 'object' ? (current as PathItemObject) : undefined;
