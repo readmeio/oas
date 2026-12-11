@@ -69,6 +69,14 @@ interface ServerURLSplit {
   pathName: string;
 }
 
+/**
+ * Is a name one of the map's own keys? Path and webhook names come straight from callers, so a
+ * name like `constructor` must not be mistaken for an entry.
+ */
+function hasOwnEntry(map: object | undefined, name: string): map is Record<string, unknown> {
+  return Boolean(map) && typeof map === 'object' && Object.hasOwn(map, name);
+}
+
 export default class Oas {
   /**
    * The current OpenAPI definition.
@@ -755,6 +763,129 @@ export default class Oas {
     });
 
     return Object.fromEntries(Array.from(collected, ([key, operations]) => [key, Object.fromEntries(operations)]));
+  }
+
+  /**
+   * Remove a path, and every operation on it, from the API definition.
+   *
+   * The definition is modified in place, and components or tags that were only used by the removed
+   * path are left alone. If you need those cleaned up as well, use `oas/pruner`.
+   *
+   * @see {@link https://spec.openapis.org/oas/v3.0.0.html#paths-object}
+   * @see {@link https://spec.openapis.org/oas/v3.1.0.html#paths-object}
+   * @see {@link https://spec.openapis.org/oas/v3.2.0.html#paths-object}
+   * @param path Path to remove, exactly as it is keyed in `paths`.
+   * @returns Whether a path was removed.
+   */
+  removePath(path: string): boolean {
+    // `paths` may also hold specification extensions, which `getPaths()` doesn't treat as paths.
+    if (path.startsWith('x-')) {
+      return false;
+    }
+
+    return this.removePathItem(this.api.paths, path);
+  }
+
+  /**
+   * Remove a single operation from a path in the API definition.
+   *
+   * For OpenAPI 3.2 definitions this can also remove operations that are defined within a Path
+   * Item's `additionalOperations` map by supplying the method that they were defined under
+   * (eg. `COPY`). Removing the last `additionalOperations` entry also removes the map.
+   *
+   * The definition is modified in place. The Path Item stays in `paths`, along with anything else
+   * it declares (`parameters`, `servers`, …), even when its last operation is removed. Use
+   * `.removePath()` to remove the whole path. Components or tags that were only used by the
+   * removed operation are left alone. If you need those cleaned up as well, use `oas/pruner`.
+   *
+   * Only operations declared directly on the Path Item can be removed. An operation that a Path
+   * Item inherits through a `$ref` belongs to the referenced Path Item, which other paths may
+   * share, so it is left intact.
+   *
+   * @see {@link https://spec.openapis.org/oas/v3.0.0.html#path-item-object}
+   * @see {@link https://spec.openapis.org/oas/v3.1.0.html#path-item-object}
+   * @see {@link https://spec.openapis.org/oas/v3.2.0.html#path-item-object}
+   * @param path Path containing the operation, exactly as it is keyed in `paths`.
+   * @param method HTTP method of the operation to remove. Casing does not matter.
+   * @returns Whether an operation was removed.
+   */
+  removeOperation(path: string, method: OperationMethod): boolean {
+    if (path.startsWith('x-')) {
+      return false;
+    }
+
+    return this.removeOperationFromPathItem(this.api.paths, path, method);
+  }
+
+  /**
+   * Remove a webhook, and every operation on it, from the API definition.
+   *
+   * The definition is modified in place, and components or tags that were only used by the removed
+   * webhook are left alone. If you need those cleaned up as well, use `oas/pruner`.
+   *
+   * @see {@link https://spec.openapis.org/oas/v3.1.0.html#oas-webhooks}
+   * @see {@link https://spec.openapis.org/oas/v3.2.0.html#oas-webhooks}
+   * @param name Webhook to remove, exactly as it is keyed in `webhooks`.
+   * @returns Whether a webhook was removed.
+   */
+  removeWebhook(name: string): boolean;
+
+  /**
+   * Remove a single operation from a webhook in the API definition.
+   *
+   * This behaves like `.removeOperation()` does for paths: OpenAPI 3.2 `additionalOperations`
+   * entries can be removed, the webhook itself stays in `webhooks` even when its last operation is
+   * removed, and operations inherited through a `$ref` are left intact.
+   *
+   * @see {@link https://spec.openapis.org/oas/v3.1.0.html#oas-webhooks}
+   * @see {@link https://spec.openapis.org/oas/v3.2.0.html#oas-webhooks}
+   * @see {@link https://spec.openapis.org/oas/v3.2.0.html#path-item-object}
+   * @param name Webhook containing the operation, exactly as it is keyed in `webhooks`.
+   * @param method HTTP method of the operation to remove. Casing does not matter.
+   * @returns Whether an operation was removed.
+   */
+  removeWebhook(name: string, method: OperationMethod): boolean;
+
+  removeWebhook(name: string, method?: OperationMethod): boolean {
+    const webhooks = hasWebhooks(this.api) ? this.api.webhooks : undefined;
+    if (method === undefined) {
+      return this.removePathItem(webhooks, name);
+    }
+
+    return this.removeOperationFromPathItem(webhooks, name, method);
+  }
+
+  /**
+   * Delete a Path Item from `paths` or `webhooks`.
+   *
+   */
+  private removePathItem(pathItems: object | undefined, name: string): boolean {
+    if (!hasOwnEntry(pathItems, name)) {
+      return false;
+    }
+
+    delete pathItems[name];
+    return true;
+  }
+
+  /**
+   * Delete an operation from a Path Item in `paths` or `webhooks`. The Path Item is not
+   * dereferenced, so the target of a Path Item `$ref` is never modified.
+   *
+   */
+  private removeOperationFromPathItem(pathItems: object | undefined, name: string, method: OperationMethod): boolean {
+    if (!hasOwnEntry(pathItems, name)) {
+      return false;
+    }
+
+    const pathItem = pathItems[name] as PathItemObject | undefined;
+    const entry = findPathItemOperation(pathItem, this.api, method);
+    if (!pathItem || !entry) {
+      return false;
+    }
+
+    removePathItemOperation(pathItem, entry);
+    return true;
   }
 
   /**

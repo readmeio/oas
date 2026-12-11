@@ -76,13 +76,15 @@ Because this library has full TypeScript types and docblocks this README is not 
 <!-- prettier-ignore-start -->
 | Method | Description |
 | :--- | :--- |
-| `.getDefinition()` | Retrieve the OpenAPI definition that was fed into the `Oas` constructor. |
+| `.getDefinition()` | Retrieve the current OpenAPI definition. This is the definition that was fed into the `Oas` constructor, and reflects anything removed from it with `.removePath()`, `.removeOperation()`, or `.removeWebhook()`. |
 | `.getTags()` | Retrieve an array of all tags that exist within the API definition and are set on operations. |
 | `.getPaths()` | Retrieve every operation on `paths`, keyed by path and method. OpenAPI 3.2 [`additionalOperations`](https://spec.openapis.org/oas/v3.2.0.html#path-item-object) entries (eg. `COPY`) are included next to the fixed method fields. Each value is an `Operation`. |
 | `.getSecurityScheme()` | Retrieve a security scheme from the API definition. |
 | `.getVersion()` | Retrieve the OpenAPI version that this API definition is targeted for. |
 | `.getWebhooks()` | Retrieve every webhook operation, keyed by webhook name and method. OpenAPI 3.2 [`additionalOperations`](https://spec.openapis.org/oas/v3.2.0.html#path-item-object) entries are included. Each value is a `Webhook`. |
 | `.hasSecurityScheme()` | Determine if a security scheme exists within the API definition. |
+| `.removePath()` | Remove a path, and every operation on it, from the API definition. Returns whether a path was removed. |
+| `.removeWebhook()` | Remove a webhook, and every operation on it, from the API definition. Supply an HTTP method to remove only that operation from the webhook, including one defined within OpenAPI 3.2 [`additionalOperations`](https://spec.openapis.org/oas/v3.2.0.html#path-item-object). Returns whether anything was removed. |
 | `#init()` | An alternative for `new Oas()` that you can use if the typing on the `Oas` constructor gives you trouble. Typing OpenAPI definitions is hard! |
 <!-- prettier-ignore-end -->
 
@@ -96,7 +98,18 @@ Because this library has full TypeScript types and docblocks this README is not 
 | `.getOperation()` | Same as `.findOperation()` but this returns an instance of the `Operation` class. |
 | `.getOperationById()` | Retrieve an operation in an OpenAPI definition by an `operationId`. |
 | `.operation()` | Retrieve an instance of the `Operation` or `Webhook` classes for a given path and HTTP method. For OpenAPI 3.2 definitions this can also retrieve operations defined within [`additionalOperations`](https://spec.openapis.org/oas/v3.2.0.html#path-item-object) by supplying the custom HTTP method they were defined under (eg. `COPY`). |
+| `.removeOperation()` | Remove a single operation from a path in the API definition. For OpenAPI 3.2 definitions this can also remove operations defined within [`additionalOperations`](https://spec.openapis.org/oas/v3.2.0.html#path-item-object) by supplying the custom HTTP method they were defined under (eg. `COPY`). Returns whether an operation was removed. |
 <!-- prettier-ignore-end -->
+
+`.removePath()`, `.removeOperation()`, and `.removeWebhook()` modify the API definition in place. They leave components and tags that are no longer used where they are; if you need those removed as well, use the [pruner](#pruner).
+
+```js
+petstore.removeOperation('/pet', 'post'); // true
+petstore.removePath('/pet/{petId}'); // true
+petstore.removePath('/unknown'); // false
+
+console.log(petstore.getDefinition());
+```
 
 #### Servers
 

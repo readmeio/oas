@@ -3204,6 +3204,296 @@ describe('Oas', () => {
     });
   });
 
+  describe('.removePath()', () => {
+    it('should remove a path and all of its operations', () => {
+      expect(petstore.removePath('/pet/{petId}')).toBe(true);
+
+      expect(petstore.getDefinition().paths).not.toHaveProperty('/pet/{petId}');
+      expect(Object.keys(petstore.getPaths())).toStrictEqual([
+        '/pet',
+        '/pet/findByStatus',
+        '/pet/findByTags',
+        '/pet/{petId}/uploadImage',
+        '/store/inventory',
+        '/store/order',
+        '/store/order/{orderId}',
+        '/user',
+        '/user/createWithArray',
+        '/user/createWithList',
+        '/user/login',
+        '/user/logout',
+        '/user/{username}',
+      ]);
+    });
+
+    it('should remove a path that only has OpenAPI 3.2 `additionalOperations`', () => {
+      expect(additionalOps.removePath('/documents')).toBe(true);
+      expect(Object.keys(additionalOps.getPaths())).toStrictEqual(['/files/{id}']);
+    });
+
+    it('should return false if the path does not exist', () => {
+      expect(petstore.removePath('/unknown')).toBe(false);
+      expect(petstore.removePath('/PET')).toBe(false);
+      expect(petstore.getDefinition()).toStrictEqual(petstoreSpec);
+    });
+
+    it('should return false if the definition has no paths', () => {
+      expect(webhooks.removePath('/pet')).toBe(false);
+      expect(Oas.init(undefined as unknown as OpenAPIDocument).removePath('/pet')).toBe(false);
+    });
+
+    it('should remove a Path Item `$ref` without modifying the Path Item it points to', () => {
+      const oas = Oas.init(structuredClone(pathItemsComponentSpec));
+
+      expect(oas.removePath('/pet/:id')).toBe(true);
+      expect(oas.getDefinition().paths).toStrictEqual({});
+      expect(oas.getDefinition().components).toStrictEqual(pathItemsComponentSpec.components);
+    });
+
+    it('should not remove an extension set at the `paths` level', () => {
+      const oas = Oas.init({
+        openapi: '3.0.0',
+        info: { version: '1.0.0', title: '`paths`-level extensions' },
+        paths: {
+          'x-extension': { get: { responses: { 200: { description: 'OK' } } } },
+        },
+      });
+
+      expect(oas.removePath('x-extension')).toBe(false);
+      expect(oas.getDefinition().paths).toHaveProperty('x-extension');
+    });
+
+    it('should not treat an inherited object property as a path', () => {
+      expect(petstore.removePath('constructor')).toBe(false);
+      expect(petstore.removePath('__proto__')).toBe(false);
+      expect(petstore.getDefinition()).toStrictEqual(petstoreSpec);
+    });
+  });
+
+  describe('.removeOperation()', () => {
+    it('should remove a single operation and retain the others on the path', () => {
+      expect(petstore.removeOperation('/pet/{petId}', 'post')).toBe(true);
+
+      expect(Object.keys(petstore.getPaths()['/pet/{petId}'])).toStrictEqual(['get', 'delete']);
+      expect(petstore.getDefinition().paths?.['/pet/{petId}']).toStrictEqual({
+        get: petstoreSpec.paths['/pet/{petId}'].get,
+        delete: petstoreSpec.paths['/pet/{petId}'].delete,
+      });
+    });
+
+    it('should be lenient with the casing of the method', () => {
+      expect(petstore.removeOperation('/pet', 'PUT')).toBe(true);
+      expect(Object.keys(petstore.getPaths()['/pet'])).toStrictEqual(['post']);
+    });
+
+    it('should remove an operation under the OpenAPI 3.2 `query` field', () => {
+      expect(openapi32Features.removeOperation('/anything/documents', 'query')).toBe(true);
+      expect(openapi32Features.getPaths()['/anything/documents']).toStrictEqual({});
+    });
+
+    it('should leave the path in place when its last operation is removed', () => {
+      expect(petstore.removeOperation('/pet/findByStatus', 'get')).toBe(true);
+
+      expect(petstore.getDefinition().paths?.['/pet/findByStatus']).toStrictEqual({});
+      expect(petstore.getPaths()['/pet/findByStatus']).toStrictEqual({});
+    });
+
+    it('should return false if the path does not exist', () => {
+      expect(petstore.removeOperation('/unknown', 'get')).toBe(false);
+      expect(petstore.removeOperation('constructor', 'get')).toBe(false);
+      expect(petstore.getDefinition()).toStrictEqual(petstoreSpec);
+    });
+
+    it('should return false if the path does not have the method', () => {
+      expect(petstore.removeOperation('/pet', 'get')).toBe(false);
+      expect(petstore.removeOperation('/pet', 'COPY')).toBe(false);
+      expect(petstore.getDefinition()).toStrictEqual(petstoreSpec);
+    });
+
+    it('should return false if the definition has no paths', () => {
+      expect(webhooks.removeOperation('/pet', 'get')).toBe(false);
+      expect(Oas.init(undefined as unknown as OpenAPIDocument).removeOperation('/pet', 'get')).toBe(false);
+    });
+
+    it('should not remove anything other than an operation from the Path Item', () => {
+      expect(additionalOps.removeOperation('/files/{id}', 'parameters')).toBe(false);
+      expect(additionalOps.removeOperation('/files/{id}', 'additionalOperations')).toBe(false);
+      expect(additionalOps.getDefinition()).toStrictEqual(additionalOperationsSpec);
+    });
+
+    it('should not remove an operation from an extension set at the `paths` level', () => {
+      const oas = Oas.init({
+        openapi: '3.0.0',
+        info: { version: '1.0.0', title: '`paths`-level extensions' },
+        paths: {
+          'x-extension': { get: { responses: { 200: { description: 'OK' } } } },
+        },
+      });
+
+      expect(oas.removeOperation('x-extension', 'get')).toBe(false);
+      expect(oas.getDefinition().paths).toHaveProperty(['x-extension', 'get']);
+    });
+
+    it('should not remove an operation that the path inherits through a Path Item `$ref`', () => {
+      const oas = Oas.init(structuredClone(pathItemsComponentSpec));
+
+      expect(oas.removeOperation('/pet/:id', 'get')).toBe(false);
+      expect(oas.getDefinition()).toStrictEqual(pathItemsComponentSpec);
+      expect(Object.keys(oas.getPaths()['/pet/:id'])).toStrictEqual(['put', 'get']);
+    });
+
+    describe('OpenAPI 3.2 `additionalOperations`', () => {
+      it('should remove an operation defined within `additionalOperations`', () => {
+        expect(additionalOps.removeOperation('/files/{id}', 'COPY')).toBe(true);
+
+        expect(Object.keys(additionalOps.getPaths()['/files/{id}'])).toStrictEqual(['get', 'LOCK']);
+        expect(additionalOps.getDefinition().paths?.['/files/{id}']).toStrictEqual({
+          parameters: additionalOperationsSpec.paths['/files/{id}'].parameters,
+          get: additionalOperationsSpec.paths['/files/{id}'].get,
+          additionalOperations: {
+            LOCK: additionalOperationsSpec.paths['/files/{id}'].additionalOperations.LOCK,
+          },
+        });
+      });
+
+      it('should be lenient with the casing of the method', () => {
+        expect(additionalOps.removeOperation('/files/{id}', 'lock')).toBe(true);
+        expect(Object.keys(additionalOps.getPaths()['/files/{id}'])).toStrictEqual(['get', 'COPY']);
+      });
+
+      it('should remove a fixed method without touching `additionalOperations`', () => {
+        expect(additionalOps.removeOperation('/files/{id}', 'get')).toBe(true);
+        expect(Object.keys(additionalOps.getPaths()['/files/{id}'])).toStrictEqual(['COPY', 'LOCK']);
+      });
+
+      it('should remove the `additionalOperations` map along with its last operation', () => {
+        expect(additionalOps.removeOperation('/files/{id}', 'COPY')).toBe(true);
+        expect(additionalOps.removeOperation('/files/{id}', 'LOCK')).toBe(true);
+
+        expect(additionalOps.getDefinition().paths?.['/files/{id}']).toStrictEqual({
+          parameters: additionalOperationsSpec.paths['/files/{id}'].parameters,
+          get: additionalOperationsSpec.paths['/files/{id}'].get,
+        });
+
+        expect(additionalOps.removeOperation('/documents', 'COPY')).toBe(true);
+        expect(additionalOps.getDefinition().paths?.['/documents']).toStrictEqual({});
+      });
+
+      it('should not remove an `additionalOperations` key that repeats a fixed method', () => {
+        const paths = {
+          '/files': {
+            additionalOperations: {
+              GET: { responses: { 200: { description: 'OK' } } },
+            },
+          },
+        };
+
+        const oas = Oas.init({
+          openapi: '3.2.0',
+          info: { version: '1.0.0', title: 'Invalid `additionalOperations`' },
+          paths: structuredClone(paths),
+        });
+
+        expect(oas.removeOperation('/files', 'GET')).toBe(false);
+        expect(oas.getDefinition().paths).toStrictEqual(paths);
+      });
+
+      it('should not consult `additionalOperations` for a non-OpenAPI 3.2 definition', () => {
+        const paths = {
+          '/files': {
+            additionalOperations: {
+              COPY: { responses: { 200: { description: 'OK' } } },
+            },
+          },
+        };
+
+        const oas = Oas.init({
+          openapi: '3.1.0',
+          info: { version: '1.0.0', title: '`additionalOperations` in OpenAPI 3.1' },
+          paths: structuredClone(paths),
+        });
+
+        expect(oas.removeOperation('/files', 'COPY')).toBe(false);
+        expect(oas.getDefinition().paths).toStrictEqual(paths);
+      });
+    });
+  });
+
+  describe('.removeWebhook()', () => {
+    it('should remove a webhook and all of its operations', () => {
+      expect(webhooks.removeWebhook('newPet')).toBe(true);
+
+      expect(webhooks.getDefinition()).toHaveProperty('webhooks', {});
+      expect(webhooks.getWebhooks()).toStrictEqual({});
+    });
+
+    it('should remove a webhook that only has OpenAPI 3.2 `additionalOperations`', () => {
+      expect(additionalOps.removeWebhook('fileCopied')).toBe(true);
+      expect(additionalOps.getWebhooks()).toStrictEqual({});
+    });
+
+    it('should return false if the webhook does not exist', () => {
+      expect(webhooks.removeWebhook('unknown')).toBe(false);
+      expect(webhooks.removeWebhook('NEWPET')).toBe(false);
+      expect(webhooks.removeWebhook('constructor')).toBe(false);
+      expect(webhooks.getDefinition()).toStrictEqual(webhooksSpec);
+    });
+
+    it('should return false if the definition has no webhooks', () => {
+      expect(petstore.removeWebhook('newPet')).toBe(false);
+      expect(petstore.removeWebhook('newPet', 'post')).toBe(false);
+      expect(petstore.getDefinition()).toStrictEqual(petstoreSpec);
+    });
+
+    it('should not remove a path with the same name', () => {
+      expect(petstore.removeWebhook('/pet')).toBe(false);
+      expect(petstore.getDefinition()).toStrictEqual(petstoreSpec);
+    });
+
+    describe('given a method', () => {
+      it('should remove a single operation and retain the others on the webhook', () => {
+        expect(webhooks.removeWebhook('newPet', 'post')).toBe(true);
+
+        expect(webhooks.getWebhooks()).toStrictEqual({
+          newPet: {
+            delete: expect.any(Webhook),
+          },
+        });
+      });
+
+      it('should be lenient with the casing of the method', () => {
+        expect(webhooks.removeWebhook('newPet', 'DELETE')).toBe(true);
+        expect(Object.keys(webhooks.getWebhooks().newPet)).toStrictEqual(['post']);
+      });
+
+      it('should leave the webhook in place when its last operation is removed', () => {
+        expect(webhooks.removeWebhook('newPet', 'post')).toBe(true);
+        expect(webhooks.removeWebhook('newPet', 'delete')).toBe(true);
+
+        expect(webhooks.getDefinition()).toHaveProperty('webhooks', { newPet: {} });
+      });
+
+      it('should remove an operation defined within OpenAPI 3.2 `additionalOperations`', () => {
+        expect(additionalOps.removeWebhook('fileCopied', 'notify')).toBe(true);
+
+        expect(additionalOps.getDefinition()).toHaveProperty('webhooks', { fileCopied: {} });
+        expect(additionalOps.getWebhooks()).toStrictEqual({ fileCopied: {} });
+      });
+
+      it('should return false if the webhook does not exist', () => {
+        expect(webhooks.removeWebhook('unknown', 'post')).toBe(false);
+        expect(webhooks.getDefinition()).toStrictEqual(webhooksSpec);
+      });
+
+      it('should return false if the webhook does not have the method', () => {
+        expect(webhooks.removeWebhook('newPet', 'get')).toBe(false);
+        expect(additionalOps.removeWebhook('fileCopied', 'COPY')).toBe(false);
+        expect(webhooks.getDefinition()).toStrictEqual(webhooksSpec);
+        expect(additionalOps.getDefinition()).toStrictEqual(additionalOperationsSpec);
+      });
+    });
+  });
+
   describe('.getTags()', () => {
     it('should return all tags that are present in a definition', () => {
       expect(petstore.getTags()).toStrictEqual(['pet', 'store', 'user']);
