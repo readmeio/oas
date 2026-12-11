@@ -3527,6 +3527,43 @@ describe('Oas', () => {
         expect(oas.getDefinition().paths).toStrictEqual({ '/pet/:id': { $ref: '#/components/pathItems/unknown' } });
       });
 
+      it('should remove the operation from another path that the `$ref` points to', () => {
+        const oas = Oas.init({
+          openapi: '3.1.0',
+          info: { version: '1.0.0', title: 'Path Item `$ref` to another path' },
+          paths: {
+            '/pet/:id': { $ref: '#/paths/~1animal~1:id' },
+            '/animal/:id': structuredClone(singlePet),
+          },
+        });
+
+        expect(oas.removeOperation('/pet/:id', 'get')).toBe(true);
+        expect(oas.getDefinition().paths).toStrictEqual({
+          '/pet/:id': { $ref: '#/paths/~1animal~1:id' },
+          '/animal/:id': { put: singlePet.put },
+        });
+      });
+
+      it('should follow a `$ref` that is percent-encoded and has escaped JSON pointer tokens', () => {
+        const oas = Oas.init({
+          openapi: '3.1.0',
+          info: { version: '1.0.0', title: 'Encoded Path Item `$ref`' },
+          paths: {
+            '/pet/:id': { $ref: '#/components/pathItems/single%20pet~1by~0id' },
+          },
+          components: {
+            pathItems: {
+              'single pet/by~id': structuredClone(singlePet),
+            },
+          },
+        });
+
+        expect(oas.removeOperation('/pet/:id', 'get')).toBe(true);
+        expect(oas.getDefinition().components?.pathItems).toStrictEqual({
+          'single pet/by~id': { put: singlePet.put },
+        });
+      });
+
       it('should not follow a `$ref` onto an object prototype', () => {
         const oas = Oas.init({
           openapi: '3.1.0',
@@ -3810,6 +3847,29 @@ describe('Oas', () => {
           },
         });
         expect(Object.keys(oas.getWebhooks().newPet)).toStrictEqual(['delete']);
+      });
+
+      it('should remove the operation from a path that a webhook `$ref` points to', () => {
+        const oas = Oas.init({
+          openapi: '3.1.0',
+          info: { version: '1.0.0', title: 'Webhook `$ref` to a path' },
+          paths: {
+            '/pet': {
+              post: { responses: { 200: { description: 'OK' } } },
+              put: { responses: { 200: { description: 'OK' } } },
+            },
+          },
+          webhooks: {
+            newPet: { $ref: '#/paths/~1pet' },
+          },
+        });
+
+        expect(oas.removeWebhook('newPet', 'post')).toBe(true);
+        expect(oas.getDefinition().paths).toStrictEqual({
+          '/pet': {
+            put: { responses: { 200: { description: 'OK' } } },
+          },
+        });
       });
 
       it('should return false if the webhook does not exist', () => {

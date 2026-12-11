@@ -480,6 +480,35 @@ describe('given a definition that has had content removed from it through `Oas`'
     });
   });
 
+  it('should not report an operation removed through a Path Item `$ref`', async () => {
+    const oas = Oas.init({
+      openapi: '3.2.0',
+      info: { version: '1.0.0', title: 'Shared Path Item' },
+      paths: {
+        '/pet': { $ref: '#/components/pathItems/pet' },
+        '/animal': { $ref: '#/components/pathItems/pet' },
+      },
+      components: {
+        pathItems: {
+          pet: {
+            get: { responses: { 200: { description: 'OK' } } },
+            put: { responses: { 200: { description: 'OK' } } },
+          },
+        },
+      },
+    });
+
+    await expect(analyzer(oas.getDefinition(), ['operationTotal'])).resolves.toStrictEqual({
+      operationTotal: { name: 'Operation', found: 4 },
+    });
+
+    oas.removeOperation('/pet', 'get');
+
+    await expect(analyzer(oas.getDefinition(), ['operationTotal'])).resolves.toStrictEqual({
+      operationTotal: { name: 'Operation', found: 2 },
+    });
+  });
+
   it('should keep the saved results when nothing was removed', () => {
     const oas = Oas.init(structuredClone(webhooksSpec));
     const definition = oas.getDefinition();
