@@ -3,6 +3,8 @@ import type { ParserOptions } from '@readme/openapi-parser';
 
 import { dereference } from '@readme/openapi-parser';
 
+import { sharedClones } from './cache.js';
+
 /**
  * Retrive our dereferencing configuration for `@readme/openapi-parser`.
  *
@@ -142,6 +144,9 @@ export async function dereferenceOas(
  * a single time and reuse that work across an analysis of every operation within it, instead of
  * re-dereferencing the whole thing per-operation.
  *
+ * `clearAnalyzerCache()` drops that clone when the original definition is modified in place, so the
+ * next call dereferences its current contents.
+ *
  * @param definition An OpenAPI definition to dereference.
  */
 export function dereferenceOasShared(definition: OpenAPIDocument): Promise<DereferenceOasResult> {
@@ -153,5 +158,3 @@ export function dereferenceOasShared(definition: OpenAPIDocument): Promise<Deref
 
   return dereferenceOas(clone);
 }
-
-const sharedClones = new WeakMap<OpenAPIDocument, OpenAPIDocument>();

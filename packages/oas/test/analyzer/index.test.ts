@@ -6,6 +6,7 @@ import webhooks32Spec from '@readme/oas-examples/3.2/json/webhooks.json' with { 
 import { describe, expect, it } from 'vitest';
 
 import { analyzeOperation, analyzeWebhookOperation, analyzer } from '../../src/analyzer/index.js';
+import Oas from '../../src/index.js';
 import additionalOperationsSpec from '../__datasets__/additional-operations.json' with { type: 'json' };
 
 describe('#analyzer()', () => {
@@ -397,5 +398,95 @@ describe('#analyzeWebhookOperation()', () => {
     await expect(
       analyzeWebhookOperation(petstore as OpenAPIDocument, { webhookName: 'newPet', method: 'post' }),
     ).rejects.toThrow('The supplied definition does not contain webhooks.');
+  });
+});
+
+describe('given a definition that has had content removed from it through `Oas`', () => {
+  it('should not report a removed path', async () => {
+    const oas = Oas.init(structuredClone(petstore));
+
+    await expect(analyzer(oas.getDefinition(), ['operationTotal'])).resolves.toStrictEqual({
+      operationTotal: { name: 'Operation', found: 20 },
+    });
+
+    oas.removePath('/pet/{petId}');
+
+    await expect(analyzer(oas.getDefinition(), ['operationTotal'])).resolves.toStrictEqual({
+      operationTotal: { name: 'Operation', found: 17 },
+    });
+  });
+
+  it('should not report a removed operation', async () => {
+    const oas = Oas.init(structuredClone(additionalOperationsSpec));
+    const before = await analyzer(oas.getDefinition(), ['operationTotal', 'references']);
+
+    expect(before.operationTotal?.found).toBe(4);
+    expect(before.references?.locations).toContain('#/paths/~1files~1{id}/additionalOperations/COPY/parameters/0');
+
+    oas.removeOperation('/files/{id}', 'COPY');
+
+    const after = await analyzer(oas.getDefinition(), ['operationTotal', 'references']);
+
+    expect(after.operationTotal?.found).toBe(3);
+    expect(after.references?.locations).not.toContain('#/paths/~1files~1{id}/additionalOperations/COPY/parameters/0');
+  });
+
+  it('should not report a removed webhook', async () => {
+    const oas = Oas.init(structuredClone(webhooksSpec));
+
+    await expect(analyzer(oas.getDefinition(), ['webhooks'])).resolves.toStrictEqual({
+      webhooks: { present: true, locations: ['#/webhooks/newPet'] },
+    });
+
+    oas.removeWebhook('newPet');
+
+    await expect(analyzer(oas.getDefinition(), ['webhooks'])).resolves.toStrictEqual({
+      webhooks: { present: false, locations: [] },
+    });
+  });
+
+  it('should not report a circular `$ref` that was within a removed path', async () => {
+    const schemaPointer = '#/paths/~1tree/get/responses/200/content/application~1json/schema';
+    const oas = Oas.init({
+      openapi: '3.1.0',
+      info: { version: '1.0.0', title: 'Circular `$ref` within a path' },
+      paths: {
+        '/tree': {
+          get: {
+            responses: {
+              200: {
+                description: 'OK',
+                content: {
+                  'application/json': {
+                    schema: { type: 'object', properties: { child: { $ref: schemaPointer } } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    await expect(analyzer(oas.getDefinition(), ['circularRefs'])).resolves.toStrictEqual({
+      circularRefs: { present: true, locations: [`${schemaPointer}/properties/child`] },
+    });
+
+    oas.removePath('/tree');
+
+    await expect(analyzer(oas.getDefinition(), ['circularRefs'])).resolves.toStrictEqual({
+      circularRefs: { present: false, locations: [] },
+    });
+  });
+
+  it('should leave the results in place when nothing was removed', async () => {
+    const oas = Oas.init(structuredClone(webhooksSpec));
+    const before = await analyzer(oas.getDefinition(), ['webhooks']);
+
+    expect(oas.removeWebhook('unknown')).toBe(false);
+
+    const after = await analyzer(oas.getDefinition(), ['webhooks']);
+
+    expect(after.webhooks?.locations).toStrictEqual(before.webhooks?.locations);
   });
 });
