@@ -44,7 +44,7 @@ import {
   listPathItemOperations,
   removePathItemOperation,
 } from './lib/path-item-operations.js';
-import { dereferenceRef } from './lib/refs.js';
+import { dereferenceRef, findRef } from './lib/refs.js';
 import {
   defaultVariablesFromServers,
   filterPathMethods,
@@ -807,9 +807,9 @@ export default class Oas {
    * `operationId`, that points at the removed operation is left as it is and will no longer
    * resolve. `oas/pruner` rejects a removal that would break a `$ref`.
    *
-   * Only operations declared directly on the Path Item can be removed. An operation that a Path
-   * Item inherits through a `$ref` belongs to the referenced Path Item, which other paths may
-   * share, so it is left intact.
+   * If the Path Item is a `$ref` and does not declare the operation itself, the operation is
+   * removed from the Path Item that it references. That Path Item may be shared, in which case the
+   * operation is removed from every path and webhook that references it.
    *
    * @see {@link https://spec.openapis.org/oas/v3.0.0.html#path-item-object}
    * @see {@link https://spec.openapis.org/oas/v3.1.0.html#path-item-object}
@@ -832,7 +832,8 @@ export default class Oas {
    *
    * Removing a single operation behaves like `.removeOperation()` does for paths: OpenAPI 3.2
    * `additionalOperations` entries can be removed, the webhook itself stays in `webhooks` even when
-   * its last operation is removed, and operations inherited through a `$ref` are left intact.
+   * its last operation is removed, and an operation that the webhook gets through a `$ref` is
+   * removed from the referenced Path Item, for everything that references it.
    *
    * The definition is modified in place, and components or tags that were only used by what was
    * removed are left alone. If you need those cleaned up as well, use `oas/pruner`.
@@ -874,8 +875,11 @@ export default class Oas {
   }
 
   /**
-   * Delete an operation from a Path Item in `paths` or `webhooks`. The Path Item is not
-   * dereferenced, so the target of a Path Item `$ref` is never modified.
+   * Delete an operation from a Path Item in `paths` or `webhooks`.
+   *
+   * Operations that the Path Item declares itself are looked at first. If it is a `$ref`, the
+   * Path Item it references is looked at next, and so on down a chain of `$ref`s. The operation is
+   * deleted from whichever of those declares it, which for a `$ref` is the shared target.
    *
    */
   private removeOperationFromPathItem(pathItems: object | undefined, name: string, method: OperationMethod): boolean {
@@ -884,15 +888,32 @@ export default class Oas {
       return false;
     }
 
-    const pathItem = pathItems[name] as PathItemObject | undefined;
-    const entry = findPathItemOperation(pathItem, this.api, method);
-    if (!pathItem || !entry) {
-      return false;
+    const seenRefs = new Set<string>();
+    let pathItem = pathItems[name];
+
+    while (pathItem && typeof pathItem === 'object') {
+      const entry = findPathItemOperation(pathItem as PathItemObject, this.api, method);
+      if (entry) {
+        removePathItemOperation(pathItem as PathItemObject, entry);
+        clearAnalyzerCache(this.api);
+        return true;
+      }
+
+      if (!isRef(pathItem) || seenRefs.has(pathItem.$ref)) {
+        break;
+      }
+
+      seenRefs.add(pathItem.$ref);
+
+      try {
+        pathItem = findRef(pathItem.$ref, this.api);
+      } catch {
+        // An external `$ref`, or one that doesn't resolve, has nothing we can remove.
+        break;
+      }
     }
 
-    removePathItemOperation(pathItem, entry);
-    clearAnalyzerCache(this.api);
-    return true;
+    return false;
   }
 
   /**

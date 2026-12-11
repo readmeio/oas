@@ -3424,12 +3424,117 @@ describe('Oas', () => {
       expect(oas.getDefinition().paths).toHaveProperty(['x-extension', 'get']);
     });
 
-    it('should not remove an operation that the path inherits through a Path Item `$ref`', () => {
-      const oas = Oas.init(structuredClone(pathItemsComponentSpec));
+    describe('given a path that is a Path Item `$ref`', () => {
+      const singlePet = pathItemsComponentSpec.components.pathItems.singlePet;
 
-      expect(oas.removeOperation('/pet/:id', 'get')).toBe(false);
-      expect(oas.getDefinition()).toStrictEqual(pathItemsComponentSpec);
-      expect(Object.keys(oas.getPaths()['/pet/:id'])).toStrictEqual(['put', 'get']);
+      it('should remove the operation from the Path Item that the `$ref` points to', () => {
+        const oas = Oas.init(structuredClone(pathItemsComponentSpec));
+
+        expect(oas.removeOperation('/pet/:id', 'get')).toBe(true);
+
+        expect(oas.getDefinition().paths).toStrictEqual(pathItemsComponentSpec.paths);
+        expect(oas.getDefinition().components?.pathItems).toStrictEqual({ singlePet: { put: singlePet.put } });
+        expect(Object.keys(oas.getPaths()['/pet/:id'])).toStrictEqual(['put']);
+      });
+
+      it('should remove the operation from every path that shares the Path Item', () => {
+        const oas = Oas.init({
+          ...structuredClone(pathItemsComponentSpec),
+          paths: {
+            '/pet/:id': { $ref: '#/components/pathItems/singlePet' },
+            '/animal/:id': { $ref: '#/components/pathItems/singlePet' },
+          },
+        });
+
+        expect(oas.removeOperation('/pet/:id', 'get')).toBe(true);
+
+        expect(Object.keys(oas.getPaths()['/pet/:id'])).toStrictEqual(['put']);
+        expect(Object.keys(oas.getPaths()['/animal/:id'])).toStrictEqual(['put']);
+        expect(oas.removeOperation('/animal/:id', 'get')).toBe(false);
+      });
+
+      it('should follow a chain of `$ref`s', () => {
+        const oas = Oas.init({
+          ...structuredClone(pathItemsComponentSpec),
+          paths: {
+            '/pet/:id': { $ref: '#/components/pathItems/alias' },
+          },
+          components: {
+            pathItems: {
+              alias: { $ref: '#/components/pathItems/singlePet' },
+              singlePet: structuredClone(singlePet),
+            },
+          },
+        });
+
+        expect(oas.removeOperation('/pet/:id', 'PUT')).toBe(true);
+        expect(oas.getDefinition().components?.pathItems).toStrictEqual({
+          alias: { $ref: '#/components/pathItems/singlePet' },
+          singlePet: { get: singlePet.get },
+        });
+      });
+
+      it('should remove an operation declared alongside the `$ref` before one on the Path Item it points to', () => {
+        const get = { responses: { 200: { description: 'OK' } } };
+        const oas = Oas.init({
+          ...structuredClone(pathItemsComponentSpec),
+          paths: {
+            '/pet/:id': { $ref: '#/components/pathItems/singlePet', get },
+          },
+        });
+
+        expect(oas.removeOperation('/pet/:id', 'get')).toBe(true);
+        expect(oas.getDefinition()).toStrictEqual(pathItemsComponentSpec);
+
+        expect(oas.removeOperation('/pet/:id', 'get')).toBe(true);
+        expect(oas.getDefinition().components?.pathItems).toStrictEqual({ singlePet: { put: singlePet.put } });
+
+        expect(oas.removeOperation('/pet/:id', 'get')).toBe(false);
+      });
+
+      it('should remove an OpenAPI 3.2 `additionalOperations` entry from the Path Item that the `$ref` points to', () => {
+        const oas = Oas.init({
+          openapi: '3.2.0',
+          info: { version: '1.0.0', title: '`additionalOperations` behind a Path Item `$ref`' },
+          paths: {
+            '/files': { $ref: '#/components/pathItems/files' },
+          },
+          components: {
+            pathItems: {
+              files: {
+                get: { responses: { 200: { description: 'OK' } } },
+                additionalOperations: {
+                  COPY: { responses: { 201: { description: 'Created' } } },
+                },
+              },
+            },
+          },
+        });
+
+        expect(oas.removeOperation('/files', 'copy')).toBe(true);
+        expect(oas.getDefinition().components?.pathItems).toStrictEqual({
+          files: {
+            get: { responses: { 200: { description: 'OK' } } },
+          },
+        });
+      });
+
+      it.each([
+        ['does not exist', { '/pet/:id': { $ref: '#/components/pathItems/unknown' } }],
+        ['is external', { '/pet/:id': { $ref: './path-items.json#/singlePet' } }],
+        ['is empty', { '/pet/:id': { $ref: '' } }],
+        ['points back to itself', { '/pet/:id': { $ref: '#/paths/~1pet~1:id' } }],
+        [
+          'is circular',
+          { '/pet/:id': { $ref: '#/paths/~1animal~1:id' }, '/animal/:id': { $ref: '#/paths/~1pet~1:id' } },
+        ],
+      ])('should return false if the `$ref` %s', (_, paths) => {
+        const definition = { ...structuredClone(pathItemsComponentSpec), paths };
+        const oas = Oas.init(structuredClone(definition));
+
+        expect(oas.removeOperation('/pet/:id', 'get')).toBe(false);
+        expect(oas.getDefinition()).toStrictEqual(definition);
+      });
     });
 
     describe('OpenAPI 3.2 `additionalOperations`', () => {
@@ -3614,6 +3719,34 @@ describe('Oas', () => {
 
         expect(additionalOps.getDefinition()).toHaveProperty('webhooks', { fileCopied: {} });
         expect(additionalOps.getWebhooks()).toStrictEqual({ fileCopied: {} });
+      });
+
+      it('should remove the operation from the Path Item that a webhook `$ref` points to', () => {
+        const oas = Oas.init({
+          openapi: '3.1.0',
+          info: { version: '1.0.0', title: 'Webhook behind a Path Item `$ref`' },
+          webhooks: {
+            newPet: { $ref: '#/components/pathItems/newPet' },
+          },
+          components: {
+            pathItems: {
+              newPet: {
+                post: { responses: { 200: { description: 'OK' } } },
+                delete: { responses: { 204: { description: 'No Content' } } },
+              },
+            },
+          },
+        });
+
+        expect(oas.removeWebhook('newPet', 'post')).toBe(true);
+
+        expect(oas.getDefinition()).toHaveProperty('webhooks', { newPet: { $ref: '#/components/pathItems/newPet' } });
+        expect(oas.getDefinition().components?.pathItems).toStrictEqual({
+          newPet: {
+            delete: { responses: { 204: { description: 'No Content' } } },
+          },
+        });
+        expect(Object.keys(oas.getWebhooks().newPet)).toStrictEqual(['delete']);
       });
 
       it('should return false if the webhook does not exist', () => {
