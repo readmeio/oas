@@ -101,14 +101,6 @@ Because this library has full TypeScript types and docblocks this README is not 
 | `.removeOperation()` | Remove a single operation from a path in the API definition. For OpenAPI 3.2 definitions this can also remove operations defined within [`additionalOperations`](https://spec.openapis.org/oas/v3.2.0.html#path-item-object) by supplying the custom HTTP method they were defined under (eg. `COPY`). Returns whether an operation was removed. |
 <!-- prettier-ignore-end -->
 
-```js
-petstore.removeOperation('/pet', 'post'); // true
-petstore.removePath('/pet/{petId}'); // true
-petstore.removePath('/unknown'); // false
-
-console.log(petstore.getDefinition());
-```
-
 #### Servers
 
 <!-- prettier-ignore-start -->
