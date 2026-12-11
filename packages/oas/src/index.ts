@@ -772,6 +772,9 @@ export default class Oas {
    * The definition is modified in place, and components or tags that were only used by the removed
    * path are left alone. If you need those cleaned up as well, use `oas/pruner`.
    *
+   * If the path is a Path Item `$ref`, only the `$ref` entry is removed from `paths`. The Path Item
+   * that it points to is left in place.
+   *
    * Nothing else in the definition is updated to match. A `$ref`, or a link's `operationRef` or
    * `operationId`, that points at the removed path is left as it is and will no longer resolve.
    * `oas/pruner` rejects a removal that would break a `$ref`.
@@ -835,7 +838,11 @@ export default class Oas {
    * Removing a single operation behaves like `.removeOperation()` does for paths: OpenAPI 3.2
    * `additionalOperations` entries can be removed, the webhook itself stays in `webhooks` even when
    * its last operation is removed, and an operation that the webhook gets through a `$ref` is
-   * removed from the referenced Path Item, for everything that references it.
+   * removed from the referenced Path Item, which may be a component or a path, for everything that
+   * references it.
+   *
+   * If the webhook is a Path Item `$ref`, removing the whole webhook only removes the `$ref` entry
+   * from `webhooks`. The Path Item that it points to is left in place.
    *
    * The definition is modified in place, and components or tags that were only used by what was
    * removed are left alone. If you need those cleaned up as well, use `oas/pruner`.

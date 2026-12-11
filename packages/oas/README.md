@@ -84,7 +84,7 @@ Because this library has full TypeScript types and docblocks this README is not 
 | `.getWebhooks()` | Retrieve every webhook operation, keyed by webhook name and method. OpenAPI 3.2 [`additionalOperations`](https://spec.openapis.org/oas/v3.2.0.html#path-item-object) entries are included. Each value is a `Webhook`. |
 | `.hasSecurityScheme()` | Determine if a security scheme exists within the API definition. |
 | `.removePath()` | Remove a path, and every operation on it, from the API definition. Returns whether a path was removed. |
-| `.removeWebhook()` | Remove a webhook, and every operation on it, from the API definition. Supply an HTTP method to remove only that operation from the webhook, including one defined within OpenAPI 3.2 [`additionalOperations`](https://spec.openapis.org/oas/v3.2.0.html#path-item-object). Returns whether anything was removed. |
+| `.removeWebhook()` | Remove a webhook, and every operation on it, from the API definition. Supply an HTTP method to remove only that operation from the webhook, including one defined within OpenAPI 3.2 [`additionalOperations`](https://spec.openapis.org/oas/v3.2.0.html#path-item-object). If the webhook is a `$ref` to a Path Item, the operation is removed from that Path Item, and so from everything else that references it. Returns whether anything was removed. |
 | `#init()` | An alternative for `new Oas()` that you can use if the typing on the `Oas` constructor gives you trouble. Typing OpenAPI definitions is hard! |
 <!-- prettier-ignore-end -->
 
@@ -98,7 +98,7 @@ Because this library has full TypeScript types and docblocks this README is not 
 | `.getOperation()` | Same as `.findOperation()` but this returns an instance of the `Operation` class. |
 | `.getOperationById()` | Retrieve an operation in an OpenAPI definition by an `operationId`. |
 | `.operation()` | Retrieve an instance of the `Operation` or `Webhook` classes for a given path and HTTP method. For OpenAPI 3.2 definitions this can also retrieve operations defined within [`additionalOperations`](https://spec.openapis.org/oas/v3.2.0.html#path-item-object) by supplying the custom HTTP method they were defined under (eg. `COPY`). |
-| `.removeOperation()` | Remove a single operation from a path in the API definition. For OpenAPI 3.2 definitions this can also remove operations defined within [`additionalOperations`](https://spec.openapis.org/oas/v3.2.0.html#path-item-object) by supplying the custom HTTP method they were defined under (eg. `COPY`). Returns whether an operation was removed. |
+| `.removeOperation()` | Remove a single operation from a path in the API definition. For OpenAPI 3.2 definitions this can also remove operations defined within [`additionalOperations`](https://spec.openapis.org/oas/v3.2.0.html#path-item-object) by supplying the custom HTTP method they were defined under (eg. `COPY`). If the path is a `$ref` to a Path Item, the operation is removed from that Path Item, and so from everything else that references it. Returns whether an operation was removed. |
 <!-- prettier-ignore-end -->
 
 #### Servers
