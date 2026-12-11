@@ -819,34 +819,25 @@ export default class Oas {
   }
 
   /**
-   * Remove a webhook, and every operation on it, from the API definition.
+   * Remove a webhook, and every operation on it, from the API definition. Supply a method to
+   * remove only that operation from the webhook.
    *
-   * The definition is modified in place, and components or tags that were only used by the removed
-   * webhook are left alone. If you need those cleaned up as well, use `oas/pruner`.
+   * Removing a single operation behaves like `.removeOperation()` does for paths: OpenAPI 3.2
+   * `additionalOperations` entries can be removed, the webhook itself stays in `webhooks` even when
+   * its last operation is removed, and operations inherited through a `$ref` are left intact.
    *
-   * @see {@link https://spec.openapis.org/oas/v3.1.0.html#oas-webhooks}
-   * @see {@link https://spec.openapis.org/oas/v3.2.0.html#oas-webhooks}
-   * @param name Webhook to remove, exactly as it is keyed in `webhooks`.
-   * @returns Whether a webhook was removed.
-   */
-  removeWebhook(name: string): boolean;
-
-  /**
-   * Remove a single operation from a webhook in the API definition.
-   *
-   * This behaves like `.removeOperation()` does for paths: OpenAPI 3.2 `additionalOperations`
-   * entries can be removed, the webhook itself stays in `webhooks` even when its last operation is
-   * removed, and operations inherited through a `$ref` are left intact.
+   * The definition is modified in place, and components or tags that were only used by what was
+   * removed are left alone. If you need those cleaned up as well, use `oas/pruner`.
    *
    * @see {@link https://spec.openapis.org/oas/v3.1.0.html#oas-webhooks}
    * @see {@link https://spec.openapis.org/oas/v3.2.0.html#oas-webhooks}
    * @see {@link https://spec.openapis.org/oas/v3.2.0.html#path-item-object}
-   * @param name Webhook containing the operation, exactly as it is keyed in `webhooks`.
-   * @param method HTTP method of the operation to remove. Casing does not matter.
-   * @returns Whether an operation was removed.
+   * @param name Webhook to remove, or that contains the operation to remove, exactly as it is
+   *    keyed in `webhooks`.
+   * @param method HTTP method of the operation to remove. Casing does not matter. If this is not
+   *    supplied the whole webhook is removed.
+   * @returns Whether a webhook or operation was removed.
    */
-  removeWebhook(name: string, method: OperationMethod): boolean;
-
   removeWebhook(name: string, method?: OperationMethod): boolean {
     const webhooks = hasWebhooks(this.api) ? this.api.webhooks : undefined;
     if (method === undefined) {
