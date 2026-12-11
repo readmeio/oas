@@ -69,10 +69,10 @@ describe('#findOwnRef()', () => {
 
   it.each([
     ['#/__proto__'],
-    ['#/constructor/prototype'],
+    ['#/constructor'],
     ['#/components/__proto__'],
     ['#/servers/__proto__'],
-    ['#/info/title/__proto__'],
+    ['#/servers/0/__proto__'],
     ['#/info/toString'],
   ])('should not resolve `%s` through a prototype', $ref => {
     expect(findOwnRef($ref, definition)).toBeUndefined();
