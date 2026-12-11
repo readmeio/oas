@@ -1,8 +1,7 @@
 import type { JSONPathResult } from './util.js';
 
+import { queryResults } from './cache.js';
 import { query } from './util.js';
-
-const cache = new WeakMap<object, Map<string, JSONPathResult[]>>();
 
 /**
  * Every analyzer query in `queries/openapi.ts` runs one or more `$..`-style JSONPath scans across
@@ -18,17 +17,17 @@ const cache = new WeakMap<object, Map<string, JSONPathResult[]>>();
  *
  * Cache entries are keyed by object identity (via `WeakMap`), so this is only effective when
  * callers reuse the same `definition` reference across calls — if you're handed a fresh clone every
- * time there's nothing to reuse. It also means definitions are never manually evicted from the
- * cache; they simply fall out of it once nothing else references them.
+ * time there's nothing to reuse. Definitions fall out of the cache once nothing else references
+ * them, and `clearAnalyzerCache()` evicts one that has been modified in place.
  *
  * @param queries JSONPath queries to run.
  * @param definition The object to run them against.
  */
 export function queryCached(queries: string[], definition: object): JSONPathResult[] {
-  let byQuery = cache.get(definition);
+  let byQuery = queryResults.get(definition);
   if (!byQuery) {
     byQuery = new Map();
-    cache.set(definition, byQuery);
+    queryResults.set(definition, byQuery);
   }
 
   // A space can't appear within a JSONPath query, so it's a safe delimiter to join on for a cache key.

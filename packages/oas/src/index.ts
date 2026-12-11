@@ -22,6 +22,7 @@ import {
   substituteServerVariables,
 } from '@readme/openapi-parser/lib/urls';
 
+import { clearAnalyzerCache } from './analyzer/cache.js';
 import {
   CODE_SAMPLES,
   extensionDefaults,
@@ -865,6 +866,7 @@ export default class Oas {
     }
 
     delete pathItems[name];
+    clearAnalyzerCache(this.api);
     return true;
   }
 
@@ -885,6 +887,7 @@ export default class Oas {
     }
 
     removePathItemOperation(pathItem, entry);
+    clearAnalyzerCache(this.api);
     return true;
   }
 
