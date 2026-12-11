@@ -3268,6 +3268,41 @@ describe('Oas', () => {
       expect(petstore.removePath('__proto__')).toBe(false);
       expect(petstore.getDefinition()).toStrictEqual(petstoreSpec);
     });
+
+    it('should not update a `$ref` that points into the removed path', () => {
+      const schemaPointer = '#/paths/~1pet/get/responses/200/content/application~1json/schema';
+      const oas = Oas.init({
+        openapi: '3.1.0',
+        info: { version: '1.0.0', title: '`$ref` into a path' },
+        paths: {
+          '/pet': {
+            get: {
+              responses: {
+                200: { description: 'OK', content: { 'application/json': { schema: { type: 'object' } } } },
+              },
+            },
+          },
+          '/pets': {
+            get: {
+              responses: {
+                200: { description: 'OK', content: { 'application/json': { schema: { $ref: schemaPointer } } } },
+              },
+            },
+          },
+        },
+      });
+
+      expect(oas.removePath('/pet')).toBe(true);
+      expect(oas.getDefinition().paths).toStrictEqual({
+        '/pets': {
+          get: {
+            responses: {
+              200: { description: 'OK', content: { 'application/json': { schema: { $ref: schemaPointer } } } },
+            },
+          },
+        },
+      });
+    });
   });
 
   describe('.removeOperation()', () => {
@@ -3319,6 +3354,33 @@ describe('Oas', () => {
       expect(petstore.removeOperation('/pet', undefined as unknown as string)).toBe(false);
       expect(petstore.removeOperation('/pet', null as unknown as string)).toBe(false);
       expect(petstore.getDefinition()).toStrictEqual(petstoreSpec);
+    });
+
+    it('should not update a `$ref` that points into the removed operation', () => {
+      const schemaPointer = '#/paths/~1pet/get/responses/200/content/application~1json/schema';
+      const post = {
+        responses: {
+          200: { description: 'OK', content: { 'application/json': { schema: { $ref: schemaPointer } } } },
+        },
+      };
+
+      const oas = Oas.init({
+        openapi: '3.1.0',
+        info: { version: '1.0.0', title: '`$ref` into an operation' },
+        paths: {
+          '/pet': {
+            get: {
+              responses: {
+                200: { description: 'OK', content: { 'application/json': { schema: { type: 'object' } } } },
+              },
+            },
+            post: structuredClone(post),
+          },
+        },
+      });
+
+      expect(oas.removeOperation('/pet', 'get')).toBe(true);
+      expect(oas.getDefinition().paths).toStrictEqual({ '/pet': { post } });
     });
 
     it('should not remove anything other than an operation from the Path Item', () => {

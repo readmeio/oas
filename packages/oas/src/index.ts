@@ -772,6 +772,10 @@ export default class Oas {
    * The definition is modified in place, and components or tags that were only used by the removed
    * path are left alone. If you need those cleaned up as well, use `oas/pruner`.
    *
+   * Nothing else in the definition is updated to match. A `$ref`, or a link's `operationRef` or
+   * `operationId`, that points at the removed path is left as it is and will no longer resolve.
+   * `oas/pruner` rejects a removal that would break a `$ref`.
+   *
    * @see {@link https://spec.openapis.org/oas/v3.0.0.html#paths-object}
    * @see {@link https://spec.openapis.org/oas/v3.1.0.html#paths-object}
    * @see {@link https://spec.openapis.org/oas/v3.2.0.html#paths-object}
@@ -798,6 +802,10 @@ export default class Oas {
    * it declares (`parameters`, `servers`, …), even when its last operation is removed. Use
    * `.removePath()` to remove the whole path. Components or tags that were only used by the
    * removed operation are left alone. If you need those cleaned up as well, use `oas/pruner`.
+   *
+   * Nothing else in the definition is updated to match. A `$ref`, or a link's `operationRef` or
+   * `operationId`, that points at the removed operation is left as it is and will no longer
+   * resolve. `oas/pruner` rejects a removal that would break a `$ref`.
    *
    * Only operations declared directly on the Path Item can be removed. An operation that a Path
    * Item inherits through a `$ref` belongs to the referenced Path Item, which other paths may
@@ -828,6 +836,10 @@ export default class Oas {
    *
    * The definition is modified in place, and components or tags that were only used by what was
    * removed are left alone. If you need those cleaned up as well, use `oas/pruner`.
+   *
+   * Nothing else in the definition is updated to match. A `$ref` that points at what was removed is
+   * left as it is and will no longer resolve. `oas/pruner` rejects a removal that would break a
+   * `$ref`.
    *
    * @see {@link https://spec.openapis.org/oas/v3.1.0.html#oas-webhooks}
    * @see {@link https://spec.openapis.org/oas/v3.2.0.html#oas-webhooks}
