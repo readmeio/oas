@@ -6,6 +6,7 @@ import webhooks32Spec from '@readme/oas-examples/3.2/json/webhooks.json' with { 
 import { describe, expect, it } from 'vitest';
 
 import { analyzeOperation, analyzeWebhookOperation, analyzer } from '../../src/analyzer/index.js';
+import { queryCached } from '../../src/analyzer/query-cache.js';
 import Oas from '../../src/index.js';
 import additionalOperationsSpec from '../__datasets__/additional-operations.json' with { type: 'json' };
 
@@ -479,14 +480,18 @@ describe('given a definition that has had content removed from it through `Oas`'
     });
   });
 
-  it('should leave the results in place when nothing was removed', async () => {
+  it('should keep the saved results when nothing was removed', () => {
     const oas = Oas.init(structuredClone(webhooksSpec));
-    const before = await analyzer(oas.getDefinition(), ['webhooks']);
+    const definition = oas.getDefinition();
+    const saved = queryCached(['$.webhooks[*]'], definition);
 
     expect(oas.removeWebhook('unknown')).toBe(false);
+    expect(oas.removeWebhook('newPet', 'get')).toBe(false);
+    expect(oas.removePath('/unknown')).toBe(false);
+    expect(oas.removeOperation('/unknown', 'get')).toBe(false);
+    expect(queryCached(['$.webhooks[*]'], definition)).toBe(saved);
 
-    const after = await analyzer(oas.getDefinition(), ['webhooks']);
-
-    expect(after.webhooks?.locations).toStrictEqual(before.webhooks?.locations);
+    expect(oas.removeWebhook('newPet', 'post')).toBe(true);
+    expect(queryCached(['$.webhooks[*]'], definition)).not.toBe(saved);
   });
 });

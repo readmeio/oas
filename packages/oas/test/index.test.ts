@@ -3269,6 +3269,28 @@ describe('Oas', () => {
       expect(petstore.getDefinition()).toStrictEqual(petstoreSpec);
     });
 
+    it('should remove a path that is keyed as `__proto__`', () => {
+      // `__proto__` in an object literal sets the prototype rather than creating a key so, like a
+      // user-supplied document would, this has to come in through `JSON.parse()`.
+      const oas = Oas.init(
+        JSON.parse(`{
+          "openapi": "3.0.0",
+          "info": { "version": "1.0.0", "title": "Hostile paths" },
+          "paths": {
+            "__proto__": { "get": { "responses": { "200": { "description": "OK" } } } },
+            "/pet": { "get": { "responses": { "200": { "description": "OK" } } } }
+          }
+        }`),
+      );
+
+      expect(oas.removePath('__proto__')).toBe(true);
+
+      const paths = oas.getDefinition().paths as object;
+
+      expect(Object.keys(paths)).toStrictEqual(['/pet']);
+      expect(Object.getPrototypeOf(paths)).toBe(Object.prototype);
+    });
+
     it('should not update a `$ref` that points into the removed path', () => {
       const schemaPointer = '#/paths/~1pet/get/responses/200/content/application~1json/schema';
       const oas = Oas.init({
@@ -3447,6 +3469,32 @@ describe('Oas', () => {
         expect(additionalOps.getDefinition().paths?.['/documents']).toStrictEqual({});
       });
 
+      it('should remove an operation that is keyed as `__proto__`', () => {
+        // `__proto__` in an object literal sets the prototype rather than creating a key so, like
+        // a user-supplied document would, this has to come in through `JSON.parse()`.
+        const oas = Oas.init(
+          JSON.parse(`{
+            "openapi": "3.2.0",
+            "info": { "version": "1.0.0", "title": "Hostile methods" },
+            "paths": {
+              "/files": {
+                "additionalOperations": {
+                  "__proto__": { "responses": { "200": { "description": "OK" } } },
+                  "COPY": { "responses": { "200": { "description": "OK" } } }
+                }
+              }
+            }
+          }`),
+        );
+
+        expect(oas.removeOperation('/files', '__proto__')).toBe(true);
+
+        const additionalOperations = oas.getDefinition().paths?.['/files']?.additionalOperations as object;
+
+        expect(Object.keys(additionalOperations)).toStrictEqual(['COPY']);
+        expect(Object.getPrototypeOf(additionalOperations)).toBe(Object.prototype);
+      });
+
       it('should not remove an `additionalOperations` key that repeats a fixed method', () => {
         const paths = {
           '/files': {
@@ -3516,6 +3564,26 @@ describe('Oas', () => {
     it('should not remove a path with the same name', () => {
       expect(petstore.removeWebhook('/pet')).toBe(false);
       expect(petstore.getDefinition()).toStrictEqual(petstoreSpec);
+    });
+
+    it('should remove a webhook with a name that starts with `x-`', () => {
+      const oas = Oas.init({
+        openapi: '3.1.0',
+        info: { version: '1.0.0', title: 'Webhook names that start with `x-`' },
+        webhooks: {
+          'x-newPet': { post: { responses: { 200: { description: 'OK' } } } },
+        },
+      });
+
+      expect(oas.removeWebhook('x-newPet')).toBe(true);
+      expect(oas.getDefinition()).toHaveProperty('webhooks', {});
+    });
+
+    it('should remove the whole webhook if the method is `undefined`', () => {
+      const method: string | undefined = undefined;
+
+      expect(webhooks.removeWebhook('newPet', method)).toBe(true);
+      expect(webhooks.getDefinition()).toHaveProperty('webhooks', {});
     });
 
     describe('given a method', () => {
