@@ -3315,6 +3315,12 @@ describe('Oas', () => {
       expect(Oas.init(undefined as unknown as OpenAPIDocument).removeOperation('/pet', 'get')).toBe(false);
     });
 
+    it('should return false if a method is not supplied', () => {
+      expect(petstore.removeOperation('/pet', undefined as unknown as string)).toBe(false);
+      expect(petstore.removeOperation('/pet', null as unknown as string)).toBe(false);
+      expect(petstore.getDefinition()).toStrictEqual(petstoreSpec);
+    });
+
     it('should not remove anything other than an operation from the Path Item', () => {
       expect(additionalOps.removeOperation('/files/{id}', 'parameters')).toBe(false);
       expect(additionalOps.removeOperation('/files/{id}', 'additionalOperations')).toBe(false);
@@ -3482,6 +3488,11 @@ describe('Oas', () => {
 
       it('should return false if the webhook does not exist', () => {
         expect(webhooks.removeWebhook('unknown', 'post')).toBe(false);
+        expect(webhooks.getDefinition()).toStrictEqual(webhooksSpec);
+      });
+
+      it('should return false if the method is `null`', () => {
+        expect(webhooks.removeWebhook('newPet', null as unknown as string)).toBe(false);
         expect(webhooks.getDefinition()).toStrictEqual(webhooksSpec);
       });
 

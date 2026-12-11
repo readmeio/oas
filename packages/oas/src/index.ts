@@ -867,7 +867,8 @@ export default class Oas {
    *
    */
   private removeOperationFromPathItem(pathItems: object | undefined, name: string, method: OperationMethod): boolean {
-    if (!hasOwnEntry(pathItems, name)) {
+    // Untyped callers can get here without a usable method.
+    if (typeof method !== 'string' || !hasOwnEntry(pathItems, name)) {
       return false;
     }
 
