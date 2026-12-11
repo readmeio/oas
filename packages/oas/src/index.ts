@@ -44,7 +44,7 @@ import {
   listPathItemOperations,
   removePathItemOperation,
 } from './lib/path-item-operations.js';
-import { dereferenceRef, findRef } from './lib/refs.js';
+import { dereferenceRef, findOwnRef } from './lib/refs.js';
 import {
   defaultVariablesFromServers,
   filterPathMethods,
@@ -807,9 +807,11 @@ export default class Oas {
    * `operationId`, that points at the removed operation is left as it is and will no longer
    * resolve. `oas/pruner` rejects a removal that would break a `$ref`.
    *
-   * If the Path Item is a `$ref` and does not declare the operation itself, the operation is
-   * removed from the Path Item that it references. That Path Item may be shared, in which case the
-   * operation is removed from every path and webhook that references it.
+   * If the Path Item is a `$ref`, the operation is removed from the Path Item that it references,
+   * which is where `.operation()` and `.getPaths()` read it from. That Path Item may be a component
+   * or another path, and it may be shared, in which case the operation is removed from everything
+   * that references it. Operations declared next to a `$ref` that resolves are ignored, as they
+   * are by those accessors.
    *
    * @see {@link https://spec.openapis.org/oas/v3.0.0.html#path-item-object}
    * @see {@link https://spec.openapis.org/oas/v3.1.0.html#path-item-object}
@@ -877,9 +879,9 @@ export default class Oas {
   /**
    * Delete an operation from a Path Item in `paths` or `webhooks`.
    *
-   * Operations that the Path Item declares itself are looked at first. If it is a `$ref`, the
-   * Path Item it references is looked at next, and so on down a chain of `$ref`s. The operation is
-   * deleted from whichever of those declares it, which for a `$ref` is the shared target.
+   * A Path Item `$ref` is followed to the Path Item that it references, and the operation is
+   * deleted from that shared target. This is the same Path Item that `.operation()` and
+   * `.getPaths()` read operations from, so what they return is what gets removed.
    *
    */
   private removeOperationFromPathItem(pathItems: object | undefined, name: string, method: OperationMethod): boolean {
@@ -888,32 +890,41 @@ export default class Oas {
       return false;
     }
 
-    const seenRefs = new Set<string>();
-    let pathItem = pathItems[name];
-
-    while (pathItem && typeof pathItem === 'object') {
-      const entry = findPathItemOperation(pathItem as PathItemObject, this.api, method);
-      if (entry) {
-        removePathItemOperation(pathItem as PathItemObject, entry);
-        clearAnalyzerCache(this.api);
-        return true;
-      }
-
-      if (!isRef(pathItem) || seenRefs.has(pathItem.$ref)) {
-        break;
-      }
-
-      seenRefs.add(pathItem.$ref);
-
-      try {
-        pathItem = findRef(pathItem.$ref, this.api);
-      } catch {
-        // An external `$ref`, or one that doesn't resolve, has nothing we can remove.
-        break;
-      }
+    const pathItem = this.resolvePathItemInPlace(pathItems[name]);
+    const entry = findPathItemOperation(pathItem, this.api, method);
+    if (!pathItem || !entry) {
+      return false;
     }
 
-    return false;
+    removePathItemOperation(pathItem, entry);
+    clearAnalyzerCache(this.api);
+    return true;
+  }
+
+  /**
+   * Follow a Path Item `$ref` the way `dereferenceRef()` does, but return the Path Item that is
+   * within the definition instead of a copy of it, so it can be modified.
+   *
+   * A `$ref` that is external, circular, or does not resolve is returned as it is, which leaves
+   * any operations declared next to it reachable. `.operation()` reads those the same way.
+   *
+   */
+  private resolvePathItemInPlace(pathItem: unknown): PathItemObject | undefined {
+    const seenRefs = new Set<string>();
+    let current = pathItem;
+
+    while (isRef(current) && !seenRefs.has(current.$ref)) {
+      seenRefs.add(current.$ref);
+
+      const target = findOwnRef(current.$ref, this.api);
+      if (target === undefined) {
+        break;
+      }
+
+      current = target;
+    }
+
+    return current && typeof current === 'object' ? (current as PathItemObject) : undefined;
   }
 
   /**

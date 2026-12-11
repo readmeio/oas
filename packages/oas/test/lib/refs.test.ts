@@ -9,6 +9,7 @@ import {
   dereferenceRef,
   dereferenceRefDeep,
   encodePointer,
+  findOwnRef,
   mergeReferencedSchemasIntoRoot,
 } from '../../src/lib/refs.js';
 
@@ -36,6 +37,55 @@ describe('#decodePointer()', () => {
   it('should decode ~01 to ~1 per RFC 6901 (unescape ~0 before ~1)', () => {
     // ~01 encodes as: ~0 (tilde) + 1 (literal) → decoded result is "~1". Wrong order would give "~/".
     expect(decodePointer('~01')).toBe('~1');
+  });
+});
+
+describe('#findOwnRef()', () => {
+  const definition = JSON.parse(`{
+    "openapi": "3.1.0",
+    "info": { "title": "testing", "version": "1.0.0" },
+    "servers": [{ "url": "https://example.com" }],
+    "components": {
+      "pathItems": {
+        "single pet/by~id": { "get": {} },
+        "__proto__": { "put": {} }
+      }
+    }
+  }`);
+
+  it('should return the value within the definition, not a copy of it', () => {
+    expect(findOwnRef('#/components/pathItems', definition)).toBe(definition.components.pathItems);
+    expect(findOwnRef('#/servers/0', definition)).toBe(definition.servers[0]);
+    expect(findOwnRef('#', definition)).toBe(definition);
+  });
+
+  it('should decode a percent-encoded pointer with escaped tokens', () => {
+    expect(findOwnRef('#/components/pathItems/single%20pet~1by~0id', definition)).toStrictEqual({ get: {} });
+  });
+
+  it('should resolve a key that the definition owns, even if it is named `__proto__`', () => {
+    expect(findOwnRef('#/components/pathItems/__proto__', definition)).toStrictEqual({ put: {} });
+  });
+
+  it.each([
+    ['#/__proto__'],
+    ['#/constructor/prototype'],
+    ['#/components/__proto__'],
+    ['#/servers/__proto__'],
+    ['#/info/title/__proto__'],
+    ['#/info/toString'],
+  ])('should not resolve `%s` through a prototype', $ref => {
+    expect(findOwnRef($ref, definition)).toBeUndefined();
+  });
+
+  it.each([
+    ['does not exist', '#/components/pathItems/unknown'],
+    ['is external', './path-items.json#/singlePet'],
+    ['is empty', ''],
+    ['does not start with a slash', '#components/pathItems'],
+    ['has malformed percent-encoding', '#/components/pathItems/%E0%A4%A'],
+  ])('should return `undefined` if the pointer %s', (_, $ref) => {
+    expect(findOwnRef($ref, definition)).toBeUndefined();
   });
 });
 

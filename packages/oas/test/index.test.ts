@@ -3474,22 +3474,85 @@ describe('Oas', () => {
         });
       });
 
-      it('should remove an operation declared alongside the `$ref` before one on the Path Item it points to', () => {
-        const get = { responses: { 200: { description: 'OK' } } };
+      it('should remove the operation that `.operation()` and `.getPaths()` return', () => {
         const oas = Oas.init({
           ...structuredClone(pathItemsComponentSpec),
           paths: {
-            '/pet/:id': { $ref: '#/components/pathItems/singlePet', get },
+            '/pet/:id': {
+              $ref: '#/components/pathItems/singlePet',
+              get: { summary: 'Declared next to the `$ref`', responses: { 200: { description: 'OK' } } },
+            },
           },
         });
 
+        expect(oas.operation('/pet/:id', 'get').getSummary()).toBe('Find a pet');
         expect(oas.removeOperation('/pet/:id', 'get')).toBe(true);
-        expect(oas.getDefinition()).toStrictEqual(pathItemsComponentSpec);
 
-        expect(oas.removeOperation('/pet/:id', 'get')).toBe(true);
+        expect(oas.operation('/pet/:id', 'get').getSummary()).toBeUndefined();
+        expect(Object.keys(oas.getPaths()['/pet/:id'])).toStrictEqual(['put']);
         expect(oas.getDefinition().components?.pathItems).toStrictEqual({ singlePet: { put: singlePet.put } });
+      });
 
-        expect(oas.removeOperation('/pet/:id', 'get')).toBe(false);
+      it('should ignore an operation that is only declared next to a `$ref` that resolves', () => {
+        const definition = {
+          ...structuredClone(pathItemsComponentSpec),
+          paths: {
+            '/pet/:id': {
+              $ref: '#/components/pathItems/singlePet',
+              delete: { responses: { 204: { description: 'No Content' } } },
+            },
+          },
+        };
+
+        const oas = Oas.init(structuredClone(definition));
+
+        expect(Object.keys(oas.getPaths()['/pet/:id'])).toStrictEqual(['put', 'get']);
+        expect(oas.removeOperation('/pet/:id', 'delete')).toBe(false);
+        expect(oas.getDefinition()).toStrictEqual(definition);
+      });
+
+      it('should remove an operation declared next to a `$ref` that does not resolve', () => {
+        const oas = Oas.init({
+          ...structuredClone(pathItemsComponentSpec),
+          paths: {
+            '/pet/:id': {
+              $ref: '#/components/pathItems/unknown',
+              get: { summary: 'Declared next to the `$ref`', responses: { 200: { description: 'OK' } } },
+            },
+          },
+        });
+
+        expect(oas.operation('/pet/:id', 'get').getSummary()).toBe('Declared next to the `$ref`');
+        expect(oas.removeOperation('/pet/:id', 'get')).toBe(true);
+        expect(oas.getDefinition().paths).toStrictEqual({ '/pet/:id': { $ref: '#/components/pathItems/unknown' } });
+      });
+
+      it('should not follow a `$ref` onto an object prototype', () => {
+        const oas = Oas.init({
+          openapi: '3.1.0',
+          info: { version: '1.0.0', title: 'Hostile Path Item `$ref`' },
+          paths: {
+            '/pet/:id': { $ref: '#/__proto__' },
+            '/animal/:id': { $ref: '#/paths/constructor/prototype' },
+          },
+        });
+
+        // `trace` is a fixed method, so if a `$ref` could reach `Object.prototype` this would be
+        // found there as an operation and deleted. It is only in place for the removal calls.
+        // oxlint-disable-next-line no-extend-native -- This is what a polluted prototype looks like.
+        Object.defineProperty(Object.prototype, 'trace', { value: {}, configurable: true, enumerable: true });
+
+        let removed: boolean[];
+        let isStillDefined: boolean;
+        try {
+          removed = [oas.removeOperation('/pet/:id', 'trace'), oas.removeOperation('/animal/:id', 'trace')];
+          isStillDefined = Object.hasOwn(Object.prototype, 'trace');
+        } finally {
+          delete (Object.prototype as { trace?: unknown }).trace;
+        }
+
+        expect(removed).toStrictEqual([false, false]);
+        expect(isStillDefined).toBe(true);
       });
 
       it('should remove an OpenAPI 3.2 `additionalOperations` entry from the Path Item that the `$ref` points to', () => {

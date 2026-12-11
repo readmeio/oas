@@ -100,6 +100,50 @@ export function findRef($ref: string, definition: OpenAPIDocument | SchemaObject
 }
 
 /**
+ * Lookup a local reference pointer like `findRef()` does, but only through properties that the
+ * definition itself owns.
+ *
+ * A pointer such as `#/__proto__` resolves to `Object.prototype` with `findRef()`. That is harmless
+ * to read from, but the result of this lookup can be handed to code that modifies it.
+ *
+ * @param $ref Reference to look up.
+ * @param definition OpenAPI definition to look for the `$ref` pointer in.
+ * @returns The value within the definition, or `undefined` if the pointer is external, malformed,
+ *    or does not resolve.
+ */
+export function findOwnRef($ref: string, definition: OpenAPIDocument | SchemaObject): unknown {
+  const ref = $ref.trim();
+  if (!ref.startsWith('#')) {
+    return undefined;
+  }
+
+  let pointer: string;
+  try {
+    pointer = decodeURIComponent(ref.substring(1));
+  } catch {
+    return undefined;
+  }
+
+  if (pointer === '') {
+    return definition;
+  } else if (!pointer.startsWith('/')) {
+    return undefined;
+  }
+
+  let current: unknown = definition;
+  for (const token of pointer.substring(1).split('/')) {
+    const key = decodePointer(token);
+    if (current === null || typeof current !== 'object' || !Object.hasOwn(current, key)) {
+      return undefined;
+    }
+
+    current = (current as Record<string, unknown>)[key];
+  }
+
+  return current;
+}
+
+/**
  * Dereference a `$ref` pointer if present, otherwise return the value as-is.
  *
  * This function handles `$ref` pointers on-the-fly without requiring full dereferencing and
