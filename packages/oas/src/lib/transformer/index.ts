@@ -215,6 +215,8 @@ export class OpenAPITransformer {
       this.recordWebhookRef(ref);
     });
 
+    this.retainReferencedOperationDependencies();
+
     /**
      * @fixme Resolve referenced Path Items so their operations can be transformed individually.
      * Targets of those `$ref`s are already retained (see `retainReferencedPathItem`).
@@ -677,6 +679,96 @@ export class OpenAPITransformer {
 
       this.$refs.add(refStr);
       this.accumulateUsedRefs(this.definition, this.$refs, refStr);
+    });
+  }
+
+  /**
+   * Retain what is used by the operations that a filter excluded but that remain in the reduced
+   * definition because something else in it references them. `walkPaths()` and `walkWebhooks()`
+   * skip these operations, so the components, tags, and security schemes that they use would
+   * otherwise be removed from underneath them.
+   *
+   * What one of these operations uses can reference further operations, so this repeats until it
+   * stops finding any.
+   */
+  private retainReferencedOperationDependencies(): void {
+    // The pruner refuses to remove an operation that is referenced, so every operation that it
+    // retains has already been walked.
+    if (this.mode !== 'reduce') {
+      return;
+    }
+
+    const retained = new Set<OperationObject>();
+    let retainedCount: number;
+    do {
+      retainedCount = retained.size;
+
+      Object.entries(this.definition.paths || {}).forEach(([path, pathItem]) => {
+        const pathLC = path.toLowerCase();
+        // A Path Item that is a `$ref` is retained intact, with every operation declared next to
+        // the `$ref`.
+        const isRetainedIntact = isRef(pathItem) && this.isPathRetainedByRef(pathLC);
+
+        this.retainOperationDependencies(pathItem, retained, methodLC => {
+          return isRetainedIntact || this.isPathOperationRetainedByRef(pathLC, methodLC);
+        });
+      });
+
+      const definition = this.definition;
+      if (hasWebhooks(definition)) {
+        Object.entries(definition.webhooks).forEach(([webhookName, webhook]) => {
+          const nameLC = webhookName.toLowerCase();
+          const isRetainedIntact = isRef(webhook) && this.isWebhookRetainedByRef(nameLC);
+
+          this.retainOperationDependencies(webhook, retained, methodLC => {
+            return isRetainedIntact || this.isWebhookOperationRetainedByRef(nameLC, methodLC);
+          });
+        });
+      }
+    } while (retained.size !== retainedCount);
+  }
+
+  /**
+   * Retain the tags, security schemes, and `$ref` pointers that are used by the operations on a
+   * Path Item that a `$ref` requires to remain.
+   *
+   * @param pathItem Path Item to look for operations on.
+   * @param retained Operations that have already been handled. The ones handled here are added.
+   * @param isRetainedByRef Whether a `$ref` requires the operation with this method to remain.
+   */
+  private retainOperationDependencies(
+    pathItem: PathItemObject | undefined,
+    retained: Set<OperationObject>,
+    isRetainedByRef: (methodLC: string) => boolean,
+  ): void {
+    if (!pathItem || typeof pathItem !== 'object') {
+      return;
+    }
+
+    listPathItemOperations(pathItem, this.definition).forEach(({ method, operation }) => {
+      if (retained.has(operation) || !isRetainedByRef(method.toLowerCase())) {
+        return;
+      }
+
+      retained.add(operation);
+
+      (operation.tags || []).forEach((tag: string) => {
+        this.usedTags.add(tag);
+      });
+
+      this.accumulateParameterRefs(pathItem.parameters);
+
+      this.queryForRefPointers(operation).forEach(({ value: ref }) => {
+        const refStr = this.toRefString(ref);
+        if (!refStr) {
+          return;
+        }
+
+        this.$refs.add(refStr);
+        this.accumulateUsedRefs(this.definition, this.$refs, refStr);
+      });
+
+      this.retainSecurityRequirements(operation.security);
     });
   }
 
