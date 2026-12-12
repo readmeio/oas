@@ -1,6 +1,7 @@
 import type { OAS31Document, OpenAPIDocument } from '../../src/types.js';
 
 import webhooks from '@readme/oas-examples/3.1/json/webhooks.json' with { type: 'json' };
+import openapi32Features from '@readme/oas-examples/3.2/json/openapi32-features.json' with { type: 'json' };
 import tagGrouping from '@readme/oas-examples/3.2/json/tag-grouping.json' with { type: 'json' };
 import toBeAValidOpenAPIDefinition from 'jest-expect-openapi';
 import { assert, describe, expect, it } from 'vitest';
@@ -45,6 +46,28 @@ function petDefinition(discriminator: Record<string, unknown>, openapi: string =
         Unused: { type: 'object' },
       },
     },
+  } as OpenAPIDocument;
+}
+
+function searchDefinition() {
+  return {
+    openapi: '3.2.0',
+    info: { title: '`query` operations', version: '1.0.0' },
+    tags: [{ name: 'pets' }, { name: 'search' }],
+    paths: {
+      '/pets': {
+        get: { tags: ['pets'], ...ok },
+        query: {
+          operationId: 'searchPets',
+          tags: ['search'],
+          ...respondsWith({ $ref: '#/components/schemas/PetSearch' }),
+        },
+      },
+    },
+    webhooks: {
+      petSearched: { post: ok, query: ok },
+    },
+    components: { schemas: { PetSearch: { type: 'object' } } },
   } as OpenAPIDocument;
 }
 
@@ -620,6 +643,37 @@ describe('OpenAPIPruner', () => {
     });
   });
 
+  describe('OpenAPI 3.2 `query` operations', () => {
+    it.each<[string, (instance: OpenAPIPruner) => OpenAPIPruner]>([
+      ['an operation ID', instance => instance.removeOperationId('searchPets')],
+      ['a tag', instance => instance.removeTag('search')],
+    ])('removes a `query` operation by %s', async (_, remove) => {
+      const pruned = remove(OpenAPIPruner.init(searchDefinition())).prune();
+
+      await expect(pruned).toBeAValidOpenAPIDefinition();
+      expect(pruned.paths).toStrictEqual({ '/pets': { get: { tags: ['pets'], ...ok } } });
+      expect(pruned.tags).toStrictEqual([{ name: 'pets' }]);
+      expect(pruned).not.toHaveProperty('components');
+    });
+
+    it('removes a `query` operation from a webhook', () => {
+      const pruned = OpenAPIPruner.init(searchDefinition()).removeWebhook('petSearched', 'QUERY').prune();
+
+      expect(pruned.webhooks).toStrictEqual({ petSearched: { post: ok } });
+    });
+
+    it('refuses to remove a `query` operation that is referenced', () => {
+      const definition = searchDefinition();
+      definition.paths!['/cats'] = {
+        get: respondsWith({ $ref: '#/paths/~1pets/query/responses/200/content/application~1json/schema' }),
+      };
+
+      expect(() => {
+        OpenAPIPruner.init(definition).removeOperation('/pets', 'query').prune();
+      }).toThrow('Cannot remove operation `QUERY /pets` because it is referenced.');
+    });
+  });
+
   describe('OpenAPI 3.2 tag hierarchies', () => {
     it('retains every ancestor of a tag that is still in use', async () => {
       const pruned = OpenAPIPruner.init(tagDefinition()).removePath('/pets').removePath('/admin').prune();
@@ -816,6 +870,98 @@ describe('OpenAPIPruner', () => {
     });
   });
 
+  describe('OpenAPI 3.2 components and `$ref` locations', () => {
+    it('retains what is referenced from fields that are new in OpenAPI 3.2', async () => {
+      const definition = {
+        openapi: '3.2.0',
+        info: { title: 'OpenAPI 3.2 `$ref` locations', version: '1.0.0' },
+        paths: {
+          '/events': {
+            get: {
+              parameters: [
+                {
+                  name: 'filter',
+                  in: 'querystring',
+                  content: {
+                    'application/x-www-form-urlencoded': { schema: { $ref: '#/components/schemas/Filter' } },
+                  },
+                },
+              ],
+              responses: {
+                200: {
+                  description: 'OK',
+                  content: {
+                    'application/json': { $ref: '#/components/mediaTypes/EventList' },
+                    'application/jsonl': {
+                      itemSchema: { $ref: '#/components/schemas/Event' },
+                      examples: { created: { $ref: '#/components/examples/Created' } },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          '/admin': { get: ok },
+        },
+        components: {
+          examples: {
+            Created: { dataValue: { type: 'created' } },
+            Unused: { dataValue: { type: 'unused' } },
+          },
+          mediaTypes: {
+            EventList: { schema: { $ref: '#/components/schemas/EventList' } },
+            Unused: { schema: { $ref: '#/components/schemas/Unused' } },
+          },
+          schemas: {
+            Event: { type: 'object' },
+            EventList: { type: 'array', items: { $ref: '#/components/schemas/Event' } },
+            Filter: { type: 'object' },
+            Unused: { type: 'object' },
+          },
+        },
+      } as OpenAPIDocument;
+
+      const pruned = OpenAPIPruner.init(definition).removePath('/admin').prune();
+
+      await expect(pruned).toBeAValidOpenAPIDefinition();
+      expect(pruned.components).toStrictEqual({
+        examples: { Created: expect.any(Object) },
+        mediaTypes: { EventList: expect.any(Object) },
+        schemas: {
+          Event: expect.any(Object),
+          EventList: expect.any(Object),
+          Filter: expect.any(Object),
+        },
+      });
+
+      expect(OpenAPIPruner.init(definition).removePath('/events').prune()).not.toHaveProperty('components');
+    });
+
+    it('removes a media type component from the OpenAPI 3.2 example once nothing uses it', async () => {
+      const pruned = OpenAPIPruner.init(openapi32Features as OpenAPIDocument)
+        .removePath('/anything/files/{id}')
+        .prune();
+
+      await expect(pruned).toBeAValidOpenAPIDefinition();
+      expect(pruned.components).not.toHaveProperty('mediaTypes');
+
+      // `Files` no longer has any operations, but it is the parent of `Documents`.
+      expect(pruned.tags?.map(tag => tag.name)).toStrictEqual(['Files', 'Documents', 'Events', 'Webhooks']);
+    });
+
+    it('retains a media type component from the OpenAPI 3.2 example while it is in use', async () => {
+      const pruned = OpenAPIPruner.init(openapi32Features as OpenAPIDocument)
+        .removePath('/anything/documents')
+        .removePath('/anything/documents/search')
+        .removePath('/anything/events')
+        .prune();
+
+      await expect(pruned).toBeAValidOpenAPIDefinition();
+      expect(pruned.components?.mediaTypes).toStrictEqual(openapi32Features.components.mediaTypes);
+      expect(pruned.components?.schemas).toHaveProperty('File');
+    });
+  });
+
   describe('OpenAPI 3.2 `additionalOperations`', () => {
     it('removes operations within `additionalOperations` and cleans up what they referenced', async () => {
       const pruned = OpenAPIPruner.init(additionalOperations as OpenAPIDocument)
@@ -880,6 +1026,73 @@ describe('OpenAPIPruner', () => {
       expect(pruned.components).toStrictEqual({
         schemas: { File: expect.any(Object), CopyEvent: expect.any(Object) },
       });
+    });
+
+    it('removes `additionalOperations` on paths and webhooks by tag', async () => {
+      const pruned = OpenAPIPruner.init(additionalOperations as OpenAPIDocument)
+        .removeTag('webdav')
+        .removeTag('webhooks')
+        .prune();
+
+      await expect(pruned).toBeAValidOpenAPIDefinition();
+
+      expect(pruned.paths?.['/files/{id}']).not.toHaveProperty('additionalOperations');
+      expect(pruned.paths?.['/documents']).toStrictEqual(additionalOperations.paths['/documents']);
+      expect(pruned).not.toHaveProperty('webhooks');
+      expect(pruned.tags).toStrictEqual([{ name: 'Files' }, { name: 'Documents' }]);
+    });
+
+    it('removes `additionalOperations` on paths and webhooks by an authored or generated operation ID', () => {
+      const definition = {
+        openapi: '3.2.0',
+        info: { title: '`additionalOperations` operation IDs', version: '1.0.0' },
+        paths: {
+          '/files': { get: ok, additionalOperations: { COPY: { operationId: 'copyFile', ...ok }, LOCK: ok } },
+        },
+        webhooks: {
+          fileCopied: { post: ok, additionalOperations: { NOTIFY: { operationId: 'fileCopiedNotification', ...ok } } },
+        },
+      } as OpenAPIDocument;
+
+      const pruned = OpenAPIPruner.init(definition)
+        .removeOperationId('lock_files')
+        .removeOperationId('fileCopiedNotification')
+        .prune();
+
+      expect(pruned.paths).toStrictEqual({
+        '/files': { get: ok, additionalOperations: { COPY: { operationId: 'copyFile', ...ok } } },
+      });
+      expect(pruned.webhooks).toStrictEqual({ fileCopied: { post: ok } });
+    });
+
+    it('retains the components that a callback within `additionalOperations` references', async () => {
+      const definition = {
+        openapi: '3.2.0',
+        info: { title: '`additionalOperations` callbacks', version: '1.0.0' },
+        paths: {
+          '/files': {
+            additionalOperations: {
+              COPY: {
+                ...ok,
+                callbacks: {
+                  copied: {
+                    '{$request.body#/callbackUrl}': {
+                      additionalOperations: { NOTIFY: respondsWith({ $ref: '#/components/schemas/Copied' }) },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          '/admin': { get: ok },
+        },
+        components: { schemas: { Copied: { type: 'object' }, Unused: { type: 'object' } } },
+      } as OpenAPIDocument;
+
+      const pruned = OpenAPIPruner.init(definition).removePath('/admin').prune();
+
+      await expect(pruned).toBeAValidOpenAPIDefinition();
+      expect(pruned.components).toStrictEqual({ schemas: { Copied: { type: 'object' } } });
     });
 
     it('refuses to remove an `additionalOperations` entry that is referenced', () => {
