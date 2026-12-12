@@ -25,6 +25,26 @@ function respondsWith(schema: Record<string, unknown>) {
   return { responses: { 200: { description: 'OK', content: { 'application/json': { schema } } } } };
 }
 
+function selfDefinition($ref: string, $self: string = 'https://example.com/apis/openapi.json') {
+  return {
+    openapi: '3.2.0',
+    $self,
+    info: { title: '`$self`', version: '1.0.0' },
+    paths: {
+      '/pets': { get: respondsWith({ $ref: '#/components/schemas/Pet' }) },
+      '/cats': { get: respondsWith({ $ref }) },
+      '/admin': { get: ok },
+    },
+    components: {
+      schemas: {
+        Pet: { type: 'object' },
+        Cat: { type: 'object' },
+        Unused: { type: 'object' },
+      },
+    },
+  } as OpenAPIDocument;
+}
+
 describe('OpenAPIPruner', () => {
   it('removes paths and operations together with dependencies that are no longer reachable', async () => {
     const definition = pruner as OpenAPIDocument;
@@ -476,6 +496,53 @@ describe('OpenAPIPruner', () => {
     });
     expect(pruned.components?.schemas).toStrictEqual({
       PetList: expect.any(Object),
+    });
+  });
+
+  describe('OpenAPI 3.2 `$self`', () => {
+    it.each([
+      ['its full URI', 'https://example.com/apis/openapi.json#/components/schemas/Cat'],
+      ['a relative URI', 'openapi.json#/components/schemas/Cat'],
+      ['an absolute path', '/apis/openapi.json#/components/schemas/Cat'],
+    ])('retains a component that is referenced through `$self` by %s', (_, $ref) => {
+      const pruned = OpenAPIPruner.init(selfDefinition($ref)).removePath('/admin').prune();
+
+      expect(Object.keys(pruned.components?.schemas || {})).toStrictEqual(['Pet', 'Cat']);
+    });
+
+    it('retains a component that is referenced through a `$self` that is relative', () => {
+      const pruned = OpenAPIPruner.init(selfDefinition('openapi.json#/components/schemas/Cat', '/apis/openapi.json'))
+        .removePath('/admin')
+        .prune();
+
+      expect(Object.keys(pruned.components?.schemas || {})).toStrictEqual(['Pet', 'Cat']);
+    });
+
+    it('refuses to remove an operation that is referenced through `$self`', () => {
+      const definition = selfDefinition(
+        'https://example.com/apis/openapi.json#/paths/~1pets/get/responses/200/content/application~1json/schema',
+      );
+
+      expect(() => {
+        OpenAPIPruner.init(definition).removePath('/pets').prune();
+      }).toThrow('Cannot remove path `/pets` because one of its operations is referenced.');
+    });
+
+    it('does not retain a component for a `$ref` into another document', () => {
+      const pruned = OpenAPIPruner.init(selfDefinition('https://example.com/apis/other.json#/components/schemas/Cat'))
+        .removePath('/admin')
+        .prune();
+
+      expect(Object.keys(pruned.components?.schemas || {})).toStrictEqual(['Pet']);
+    });
+
+    it('ignores `$self` on a definition that is not OpenAPI 3.2', () => {
+      const definition = selfDefinition('https://example.com/apis/openapi.json#/components/schemas/Cat');
+      definition.openapi = '3.1.0';
+
+      const pruned = OpenAPIPruner.init(definition).removePath('/admin').prune();
+
+      expect(Object.keys(pruned.components?.schemas || {})).toStrictEqual(['Pet']);
     });
   });
 

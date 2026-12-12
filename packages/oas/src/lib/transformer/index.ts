@@ -10,7 +10,7 @@ import jsonPointer from 'jsonpointer';
 
 import { query } from '../../analyzer/util.js';
 import { Operation } from '../../operation/index.js';
-import { hasWebhooks, isRef } from '../../types.js';
+import { hasWebhooks, isOpenAPI32, isRef } from '../../types.js';
 import { findDiscriminatorChildren } from '../build-discriminator-one-of.js';
 import { isHttpMethod, listPathItemOperations, removePathItemOperation } from '../path-item-operations.js';
 import { decodePointer, encodePointer } from '../refs.js';
@@ -41,6 +41,12 @@ export class OpenAPITransformer {
 
   /** Inheritance dependencies discovered by the same helper used for JSON Schema generation. */
   private discriminatorChildrenByParentRef = new Map<string, string[]>();
+
+  /**
+   * The OpenAPI 3.2 `$self` URI of the definition, if it has one. A `$ref` that targets this URI
+   * is a reference into the definition itself.
+   */
+  private readonly selfURI: URL | null;
 
   /**
    * A collection of OpenAPI tags that are used within the transformed API definition.
@@ -103,6 +109,7 @@ export class OpenAPITransformer {
   protected constructor(definition: OpenAPIDocument, options: OpenAPITransformerOptions) {
     this.definition = structuredClone(definition);
     this.mode = options.mode;
+    this.selfURI = this.parseSelfURI();
 
     const { children, refs } = findDiscriminatorChildren(this.definition);
     children.forEach((childNames, parentName) => {
@@ -354,12 +361,53 @@ export class OpenAPITransformer {
    */
   private toRefString(value: unknown): string | null {
     if (typeof value === 'string') {
-      return value;
+      return this.normalizeRef(value);
     } else if (value && typeof value === 'object' && '$ref' in value && typeof value.$ref === 'string') {
-      return value.$ref;
+      return this.normalizeRef(value.$ref);
     }
 
     return null;
+  }
+
+  /**
+   * Rewrite a `$ref` that addresses this definition by its OpenAPI 3.2 `$self` URI into the `#/…`
+   * form that every other `$ref` into the definition has. `$self` is the base URI of the
+   * definition, so `https://example.com/openapi.json#/components/schemas/Pet` and a relative
+   * `openapi.json#/components/schemas/Pet` are the same reference as `#/components/schemas/Pet`.
+   *
+   * A `$ref` into any other document is returned as it was written.
+   *
+   * @see {@link https://spec.openapis.org/oas/v3.2.0.html#openapi-object}
+   */
+  private normalizeRef($ref: string): string {
+    const fragmentAt = $ref.indexOf('#');
+    if (!this.selfURI || fragmentAt <= 0) {
+      return $ref;
+    }
+
+    try {
+      const target = new URL($ref.slice(0, fragmentAt), this.selfURI);
+      return target.href === this.selfURI.href ? $ref.slice(fragmentAt) : $ref;
+    } catch {
+      return $ref;
+    }
+  }
+
+  /** Parse the OpenAPI 3.2 `$self` URI of the definition, without its fragment. */
+  private parseSelfURI(): URL | null {
+    if (!isOpenAPI32(this.definition) || typeof this.definition.$self !== 'string') {
+      return null;
+    }
+
+    try {
+      // `$self` can be relative to wherever the definition was retrieved from, which we don't
+      // know. The base that stands in for it is only ever compared against itself.
+      const selfURI = new URL(this.definition.$self, 'https://openapi.invalid/');
+      selfURI.hash = '';
+      return selfURI;
+    } catch {
+      return null;
+    }
   }
 
   /**
@@ -447,12 +495,17 @@ export class OpenAPITransformer {
    * remains as a dangling `$ref`.
    */
   private retainReferencedPathItem(pathItem: PathItemObject | undefined): void {
-    if (!isRef(pathItem) || this.$refs.has(pathItem.$ref)) {
+    if (!isRef(pathItem)) {
       return;
     }
 
-    this.$refs.add(pathItem.$ref);
-    this.accumulateUsedRefs(this.definition, this.$refs, pathItem.$ref);
+    const $ref = this.normalizeRef(pathItem.$ref);
+    if (this.$refs.has($ref)) {
+      return;
+    }
+
+    this.$refs.add($ref);
+    this.accumulateUsedRefs(this.definition, this.$refs, $ref);
   }
 
   /**
@@ -544,8 +597,9 @@ export class OpenAPITransformer {
     }
 
     if (isRef(pathItem)) {
-      this.$refs.add(pathItem.$ref);
-      this.accumulateUsedRefs(this.definition, this.$refs, pathItem.$ref);
+      const $ref = this.normalizeRef(pathItem.$ref);
+      this.$refs.add($ref);
+      this.accumulateUsedRefs(this.definition, this.$refs, $ref);
       return;
     }
 
@@ -712,8 +766,9 @@ export class OpenAPITransformer {
        * @fixme Resolve referenced Path Items so their operations can be transformed individually.
        */
       if (isRef(pathItem)) {
-        this.$refs.add(pathItem.$ref);
-        this.accumulateUsedRefs(this.definition, this.$refs, pathItem.$ref);
+        const $ref = this.normalizeRef(pathItem.$ref);
+        this.$refs.add($ref);
+        this.accumulateUsedRefs(this.definition, this.$refs, $ref);
       }
 
       // If this Path Item has no operations then it will remain in our resulting API definition,
@@ -787,8 +842,9 @@ export class OpenAPITransformer {
        * @fixme Resolve referenced Path Items so their operations can be transformed individually.
        */
       if (typeof webhook.$ref === 'string') {
-        this.$refs.add(webhook.$ref);
-        this.accumulateUsedRefs(definition, this.$refs, webhook.$ref);
+        const $ref = this.normalizeRef(webhook.$ref);
+        this.$refs.add($ref);
+        this.accumulateUsedRefs(definition, this.$refs, $ref);
       }
 
       // If this webhook has no operations then it will remain in our resulting API definition, so
