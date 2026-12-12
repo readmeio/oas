@@ -282,6 +282,7 @@ export class OpenAPITransformer {
 
     // Remove any unused tags.
     if ('tags' in this.definition) {
+      this.retainParentTags();
       this.definition.tags = (this.definition.tags ?? []).filter(tag => this.usedTags.has(tag.name));
 
       if (!this.definition.tags?.length) {
@@ -597,6 +598,28 @@ export class OpenAPITransformer {
     }
 
     this.$refs.add(`#/components/securitySchemes/${encodePointer(scheme)}`);
+  }
+
+  /**
+   * Keep the tags that a retained tag names as its OpenAPI 3.2 `parent`, and their parents in
+   * turn. Removing one would leave the child pointing at a tag that no longer exists.
+   *
+   * @see {@link https://spec.openapis.org/oas/v3.2.0.html#tag-object}
+   */
+  private retainParentTags(): void {
+    if (!isOpenAPI32(this.definition)) {
+      return;
+    }
+
+    const parents = new Map((this.definition.tags ?? []).map(tag => [tag.name, tag.parent]));
+
+    // Parents are added to the set as it is iterated, so they are visited in turn.
+    this.usedTags.forEach(tag => {
+      const parent = parents.get(tag);
+      if (typeof parent === 'string') {
+        this.usedTags.add(parent);
+      }
+    });
   }
 
   /** Keep every security scheme named by a security requirement list. */

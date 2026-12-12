@@ -6,6 +6,7 @@ import petstore from '@readme/oas-examples/3.0/json/petstore.json' with { type: 
 import uspto from '@readme/oas-examples/3.0/json/uspto.json' with { type: 'json' };
 import trainTravel from '@readme/oas-examples/3.1/json/train-travel.json' with { type: 'json' };
 import webhooks from '@readme/oas-examples/3.1/json/webhooks.json' with { type: 'json' };
+import tagGrouping from '@readme/oas-examples/3.2/json/tag-grouping.json' with { type: 'json' };
 import webhooks32 from '@readme/oas-examples/3.2/json/webhooks.json' with { type: 'json' };
 import toBeAValidOpenAPIDefinition from 'jest-expect-openapi';
 import { assert, describe, expect, it } from 'vitest';
@@ -1453,6 +1454,23 @@ describe('OpenAPIReducer', () => {
 
   describe('OpenAPI 3.2 references that are not a local `$ref`', () => {
     const ok = { responses: { 200: { description: 'OK' } } };
+
+    it('should retain the parents of the tags that the reduced operations use', async () => {
+      const reduced = OpenAPIReducer.init(tagGrouping as OpenAPIDocument)
+        .byTag('books')
+        .reduce();
+
+      await expect(reduced).toBeAValidOpenAPIDefinition();
+
+      expect(reduced.tags?.map(tag => tag.name)).toStrictEqual([
+        'storefront',
+        'catalog',
+        'books',
+        'preview',
+        'public',
+        'partner',
+      ]);
+    });
 
     it('should retain a security scheme that a reduced operation requires by URI', async () => {
       const definition = {

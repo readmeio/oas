@@ -1,6 +1,7 @@
 import type { OAS31Document, OpenAPIDocument } from '../../src/types.js';
 
 import webhooks from '@readme/oas-examples/3.1/json/webhooks.json' with { type: 'json' };
+import tagGrouping from '@readme/oas-examples/3.2/json/tag-grouping.json' with { type: 'json' };
 import toBeAValidOpenAPIDefinition from 'jest-expect-openapi';
 import { assert, describe, expect, it } from 'vitest';
 
@@ -43,6 +44,24 @@ function petDefinition(discriminator: Record<string, unknown>, openapi: string =
         Dog: { type: 'object' },
         Unused: { type: 'object' },
       },
+    },
+  } as OpenAPIDocument;
+}
+
+function tagDefinition(openapi: string = '3.2.0') {
+  return {
+    openapi,
+    info: { title: 'Tag hierarchy', version: '1.0.0' },
+    tags: [
+      { name: 'animals', kind: 'nav' },
+      { name: 'pets', parent: 'animals' },
+      { name: 'cats', parent: 'pets' },
+      { name: 'admin' },
+    ],
+    paths: {
+      '/cats': { get: { tags: ['cats'], ...ok } },
+      '/pets': { get: { tags: ['pets'], ...ok } },
+      '/admin': { get: { tags: ['admin'], ...ok } },
     },
   } as OpenAPIDocument;
 }
@@ -584,6 +603,75 @@ describe('OpenAPIPruner', () => {
     });
     expect(pruned.components?.schemas).toStrictEqual({
       PetList: expect.any(Object),
+    });
+  });
+
+  describe('OpenAPI 3.2 tag hierarchies', () => {
+    it('retains every ancestor of a tag that is still in use', async () => {
+      const pruned = OpenAPIPruner.init(tagDefinition()).removePath('/pets').removePath('/admin').prune();
+
+      await expect(pruned).toBeAValidOpenAPIDefinition();
+      expect(pruned.tags).toStrictEqual([
+        { name: 'animals', kind: 'nav' },
+        { name: 'pets', parent: 'animals' },
+        { name: 'cats', parent: 'pets' },
+      ]);
+    });
+
+    it('removes a parent tag once neither it nor its children are in use', () => {
+      const pruned = OpenAPIPruner.init(tagDefinition()).removePath('/cats').removePath('/pets').prune();
+
+      expect(pruned.tags).toStrictEqual([{ name: 'admin' }]);
+    });
+
+    it('does not remove operations that are tagged with a child of the removed tag', () => {
+      const pruned = OpenAPIPruner.init(tagDefinition()).removeTag('pets').prune();
+
+      expect(Object.keys(pruned.paths || {})).toStrictEqual(['/cats', '/admin']);
+      expect(pruned.tags).toStrictEqual(tagDefinition().tags);
+    });
+
+    it('retains the parents of the tags that remain in the tag grouping example', async () => {
+      const pruned = OpenAPIPruner.init(tagGrouping as OpenAPIDocument)
+        .removeTag('public')
+        .prune();
+
+      await expect(pruned).toBeAValidOpenAPIDefinition();
+      expect(Object.keys(pruned.paths || {})).toStrictEqual([
+        '/books',
+        '/wholesale/orders',
+        '/account/billing/invoices',
+      ]);
+      expect(pruned.tags?.map(tag => tag.name)).toStrictEqual([
+        'storefront',
+        'catalog',
+        'books',
+        'checkout',
+        'orders',
+        'account',
+        'billing',
+        'partner',
+        'wholesale',
+        'internal',
+      ]);
+    });
+
+    it('handles tags that name each other as their parent', () => {
+      const definition = tagDefinition();
+      definition.tags = [{ name: 'cats', parent: 'pets' }, { name: 'pets', parent: 'cats' }, { name: 'admin' }];
+
+      const pruned = OpenAPIPruner.init(definition).removePath('/pets').removePath('/admin').prune();
+
+      expect(pruned.tags).toStrictEqual([
+        { name: 'cats', parent: 'pets' },
+        { name: 'pets', parent: 'cats' },
+      ]);
+    });
+
+    it('ignores `parent` on a definition that is not OpenAPI 3.2', () => {
+      const pruned = OpenAPIPruner.init(tagDefinition('3.1.0')).removePath('/pets').removePath('/admin').prune();
+
+      expect(pruned.tags).toStrictEqual([{ name: 'cats', parent: 'pets' }]);
     });
   });
 
