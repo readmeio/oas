@@ -580,8 +580,22 @@ export class OpenAPITransformer {
   /**
    * Record a security scheme so component cleanup keeps it. Scheme names are JSON-Pointer-encoded
    * so they match the same form used for authored `$ref`s (`foo/bar` → `foo~1bar`).
+   *
+   * An OpenAPI 3.2 security requirement can also identify its scheme with a URI reference
+   * (`#/components/securitySchemes/petAuth`). A component with that exact name takes precedence.
+   *
+   * @see {@link https://spec.openapis.org/oas/v3.2.0.html#security-requirement-object}
    */
   private retainSecurityScheme(scheme: string): void {
+    const schemes = this.definition.components?.securitySchemes;
+    if (isOpenAPI32(this.definition) && !(schemes && Object.hasOwn(schemes, scheme))) {
+      const $ref = this.normalizeRef(scheme);
+      if ($ref.startsWith('#/')) {
+        this.$refs.add($ref);
+        return;
+      }
+    }
+
     this.$refs.add(`#/components/securitySchemes/${encodePointer(scheme)}`);
   }
 

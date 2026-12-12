@@ -1454,6 +1454,29 @@ describe('OpenAPIReducer', () => {
   describe('OpenAPI 3.2 references that are not a local `$ref`', () => {
     const ok = { responses: { 200: { description: 'OK' } } };
 
+    it('should retain a security scheme that a reduced operation requires by URI', async () => {
+      const definition = {
+        openapi: '3.2.0',
+        info: { title: 'Security requirement by URI', version: '1.0.0' },
+        paths: {
+          '/pets': { get: { security: [{ '#/components/securitySchemes/petAuth': [] }], ...ok } },
+          '/admin': { get: { security: [{ adminAuth: [] }], ...ok } },
+        },
+        components: {
+          securitySchemes: {
+            petAuth: { type: 'http', scheme: 'bearer' },
+            adminAuth: { type: 'http', scheme: 'basic' },
+          },
+        },
+      } as OpenAPIDocument;
+
+      const reduced = OpenAPIReducer.init(definition).byPath('/pets').reduce();
+
+      await expect(reduced).toBeAValidOpenAPIDefinition();
+
+      expect(Object.keys(reduced.components?.securitySchemes || {})).toStrictEqual(['petAuth']);
+    });
+
     it('should retain the schemas that a discriminator names and a component referenced through `$self`', () => {
       const definition = {
         openapi: '3.2.0',

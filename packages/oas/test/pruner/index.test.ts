@@ -587,6 +587,68 @@ describe('OpenAPIPruner', () => {
     });
   });
 
+  describe('OpenAPI 3.2 security requirements that are a URI', () => {
+    const petAuth = { type: 'http', scheme: 'bearer' };
+    const unused = { type: 'http', scheme: 'basic' };
+
+    function securedDefinition(requirement: string, openapi: string = '3.2.0') {
+      return {
+        openapi,
+        info: { title: 'Security requirement by URI', version: '1.0.0' },
+        paths: {
+          '/pets': { get: { security: [{ [requirement]: [] }], ...ok } },
+          '/admin': { get: ok },
+        },
+        components: { securitySchemes: { petAuth, unused } },
+      } as OpenAPIDocument;
+    }
+
+    it('retains a security scheme that an operation requires by URI', async () => {
+      const pruned = OpenAPIPruner.init(securedDefinition('#/components/securitySchemes/petAuth'))
+        .removePath('/admin')
+        .prune();
+
+      await expect(pruned).toBeAValidOpenAPIDefinition();
+      expect(pruned.components).toStrictEqual({ securitySchemes: { petAuth } });
+    });
+
+    it('retains a security scheme that the definition requires by URI', () => {
+      const definition = securedDefinition('petAuth');
+      definition.security = [{ '#/components/securitySchemes/unused': [] }];
+
+      const pruned = OpenAPIPruner.init(definition).removePath('/pets').prune();
+
+      expect(pruned.components).toStrictEqual({ securitySchemes: { unused } });
+    });
+
+    it('removes a security scheme once the operation that requires it by URI is removed', () => {
+      const pruned = OpenAPIPruner.init(securedDefinition('#/components/securitySchemes/petAuth'))
+        .removePath('/pets')
+        .prune();
+
+      expect(pruned).not.toHaveProperty('components');
+    });
+
+    it('treats a requirement that is the name of a security scheme as that name', () => {
+      const definition = securedDefinition('#/components/securitySchemes/petAuth');
+      definition.components!.securitySchemes!['#/components/securitySchemes/petAuth'] = unused;
+
+      const pruned = OpenAPIPruner.init(definition).removePath('/admin').prune();
+
+      expect(pruned.components).toStrictEqual({
+        securitySchemes: { '#/components/securitySchemes/petAuth': unused },
+      });
+    });
+
+    it('ignores a URI on a definition that is not OpenAPI 3.2', () => {
+      const pruned = OpenAPIPruner.init(securedDefinition('#/components/securitySchemes/petAuth', '3.1.0'))
+        .removePath('/admin')
+        .prune();
+
+      expect(pruned).not.toHaveProperty('components');
+    });
+  });
+
   describe('OpenAPI 3.2 `$self`', () => {
     it.each([
       ['its full URI', 'https://example.com/apis/openapi.json#/components/schemas/Cat'],
@@ -614,6 +676,24 @@ describe('OpenAPIPruner', () => {
       expect(() => {
         OpenAPIPruner.init(definition).removePath('/pets').prune();
       }).toThrow('Cannot remove path `/pets` because one of its operations is referenced.');
+    });
+
+    it('retains a security scheme and a discriminator schema that are identified through `$self`', () => {
+      const definition = selfDefinition('#/components/schemas/Cat');
+      definition.components!.schemas!.Cat = {
+        oneOf: [{ $ref: '#/components/schemas/Pet' }],
+        discriminator: {
+          propertyName: 'kind',
+          defaultMapping: 'https://example.com/apis/openapi.json#/components/schemas/Unused',
+        },
+      };
+      definition.components!.securitySchemes = { petAuth: { type: 'http', scheme: 'bearer' } };
+      definition.security = [{ 'https://example.com/apis/openapi.json#/components/securitySchemes/petAuth': [] }];
+
+      const pruned = OpenAPIPruner.init(definition).removePath('/admin').prune();
+
+      expect(Object.keys(pruned.components?.schemas || {})).toStrictEqual(['Pet', 'Cat', 'Unused']);
+      expect(Object.keys(pruned.components?.securitySchemes || {})).toStrictEqual(['petAuth']);
     });
 
     it('does not retain a component for a `$ref` into another document', () => {
