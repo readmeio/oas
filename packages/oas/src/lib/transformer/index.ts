@@ -752,8 +752,9 @@ export class OpenAPITransformer {
       // `servers`, `summary`, etc. are retained as-is.
       listPathItemOperations(pathItem, this.definition).forEach(({ method, operation }) => {
         // If this operation isn't part of our resulting API definition then ignore it. We'll
-        // remove it later.
-        if (!this.shouldRetainOperation(this.pathSelection, path, method, operation)) {
+        // remove it later. Operations that are declared next to a `$ref` are never removed, so
+        // what they reference has to be retained even when a filter selects them.
+        if (!isRef(pathItem) && !this.shouldRetainOperation(this.pathSelection, path, method, operation)) {
           return;
         }
 
@@ -828,8 +829,12 @@ export class OpenAPITransformer {
       // `servers`, `summary`, etc. are retained as-is.
       listPathItemOperations(webhook, this.definition).forEach(({ method, operation }) => {
         // If this operation isn't part of our resulting API definition then ignore it. We'll
-        // remove it later.
-        if (!this.shouldRetainOperation(this.webhookSelection, webhookName, method, operation)) {
+        // remove it later. Operations that are declared next to a `$ref` are never removed, so
+        // what they reference has to be retained even when a filter selects them.
+        if (
+          typeof webhook.$ref !== 'string' &&
+          !this.shouldRetainOperation(this.webhookSelection, webhookName, method, operation)
+        ) {
           return;
         }
 

@@ -719,6 +719,67 @@ describe('OpenAPIPruner', () => {
       expect(OpenAPIPruner.init(definition).removeTag('internal').prune()).toStrictEqual(definition);
     });
 
+    describe('given operations that are declared next to a `$ref`', () => {
+      const definition = {
+        openapi: '3.1.0',
+        info: { title: 'Operations declared next to a Path Item `$ref`', version: '1.0.0' },
+        tags: [{ name: 'local' }],
+        paths: {
+          '/pets': {
+            $ref: '#/components/pathItems/petCollection',
+            delete: {
+              operationId: 'deletePets',
+              tags: ['local'],
+              ...respondsWith({ $ref: '#/components/schemas/Deleted' }),
+            },
+          },
+        },
+        webhooks: {
+          petEvent: {
+            $ref: '#/components/pathItems/petCollection',
+            post: {
+              operationId: 'petCreated',
+              tags: ['local'],
+              ...respondsWith({ $ref: '#/components/schemas/Created' }),
+            },
+          },
+        },
+        components: {
+          pathItems: {
+            petCollection: { get: ok },
+          },
+          schemas: {
+            Deleted: { type: 'object' },
+            Created: { type: 'object' },
+          },
+        },
+      } as OpenAPIDocument;
+
+      it.each([
+        ['by path and method', (instance: OpenAPIPruner) => instance.removeOperation('/pets', 'delete')],
+        ['by webhook and method', (instance: OpenAPIPruner) => instance.removeWebhook('petEvent', 'post')],
+        [
+          'by operation ID',
+          (instance: OpenAPIPruner) => instance.removeOperationId('deletePets').removeOperationId('petCreated'),
+        ],
+        ['by tag', (instance: OpenAPIPruner) => instance.removeTag('local')],
+      ])('leaves them, and what they reference, in place when they are removed %s', async (_, select) => {
+        const pruned = select(OpenAPIPruner.init(definition)).prune();
+
+        await expect(pruned).toBeAValidOpenAPIDefinition();
+        expect(pruned).toStrictEqual(definition);
+      });
+
+      it('leaves an operation in place when it is removed through the path that the `$ref` points to', () => {
+        const pathToPath = refPathItemLocalOperations as OAS31Document;
+
+        // `/pets` is a `$ref` to `/shared`, which is where `post` is declared.
+        const pruned = OpenAPIPruner.init(pathToPath).removeOperation('/pets', 'post').prune();
+
+        expect(pruned.paths).toStrictEqual(pathToPath.paths);
+      });
+    });
+
     it('follows a chain of `$ref`s when a whole path is removed', () => {
       const definition = {
         openapi: '3.1.0',

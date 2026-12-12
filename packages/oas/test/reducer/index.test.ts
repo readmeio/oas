@@ -661,6 +661,29 @@ describe('OpenAPIReducer', () => {
       expect(reduced.components).toStrictEqual({ schemas: { 'Pet.V1': { type: 'object' } } });
     });
 
+    it('should retain components referenced by local operations on a `$ref` Path Item that are not selected', async () => {
+      const definition = refPathItemLocalOperations as OAS31Document;
+
+      // `/pets` is a `$ref` to `/shared`, which declares `post`. The `get` that `/pets` declares
+      // next to its `$ref` is not selected, but a referenced Path Item is retained intact.
+      const reduced = OpenAPIReducer.init(definition).byOperation('/pets', 'post').reduce();
+
+      await expect(reduced).toBeAValidOpenAPIDefinition();
+
+      if (!isOpenAPI31(reduced)) {
+        assert.fail('Resulting schema is not an OpenAPI 3.1 definition.');
+      }
+
+      expect(reduced.paths).toStrictEqual({
+        '/shared': definition.paths?.['/shared'],
+        '/pets': definition.paths?.['/pets'],
+      });
+
+      expect(reduced.components?.responses).toHaveProperty('Created');
+      expect(reduced.components?.responses).toHaveProperty('Saved');
+      expect(reduced.components?.responses).not.toHaveProperty('Extra');
+    });
+
     it('should retain a referenced Path Item intact when reducing by one of its operations', async () => {
       const definition = pathItemsComponent as OAS31Document;
       const reduced = OpenAPIReducer.init(definition).byOperation('/pet/:id', 'get').reduce();
