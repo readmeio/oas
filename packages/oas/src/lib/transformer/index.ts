@@ -10,7 +10,7 @@ import jsonPointer from 'jsonpointer';
 
 import { query } from '../../analyzer/util.js';
 import { Operation } from '../../operation/index.js';
-import { hasWebhooks, isRef } from '../../types.js';
+import { hasWebhooks, isOpenAPI32, isRef } from '../../types.js';
 import { findDiscriminatorChildren } from '../build-discriminator-one-of.js';
 import { isHttpMethod, listPathItemOperations, removePathItemOperation } from '../path-item-operations.js';
 import { decodePointer, encodePointer } from '../refs.js';
@@ -41,6 +41,12 @@ export class OpenAPITransformer {
 
   /** Inheritance dependencies discovered by the same helper used for JSON Schema generation. */
   private discriminatorChildrenByParentRef = new Map<string, string[]>();
+
+  /**
+   * The OpenAPI 3.2 `$self` URI of the definition, if it has one. A `$ref` that targets this URI
+   * is a reference into the definition itself.
+   */
+  private readonly selfURI: URL | null;
 
   /**
    * A collection of OpenAPI tags that are used within the transformed API definition.
@@ -103,6 +109,7 @@ export class OpenAPITransformer {
   protected constructor(definition: OpenAPIDocument, options: OpenAPITransformerOptions) {
     this.definition = structuredClone(definition);
     this.mode = options.mode;
+    this.selfURI = this.parseSelfURI();
 
     const { children, refs } = findDiscriminatorChildren(this.definition);
     children.forEach((childNames, parentName) => {
@@ -221,6 +228,7 @@ export class OpenAPITransformer {
      */
     this.transformPaths();
     this.transformWebhooks();
+    this.removeEmptiedPathsAndWebhooks();
 
     // Require at least one path or one webhook in the result.
     const definition = this.definition;
@@ -275,6 +283,7 @@ export class OpenAPITransformer {
 
     // Remove any unused tags.
     if ('tags' in this.definition) {
+      this.retainParentTags();
       this.definition.tags = (this.definition.tags ?? []).filter(tag => this.usedTags.has(tag.name));
 
       if (!this.definition.tags?.length) {
@@ -301,8 +310,10 @@ export class OpenAPITransformer {
     this.recordPathRef($ref);
     this.recordWebhookRef($ref);
 
+    // Only a JSON Pointer can be looked up here. A `$ref` to another document, or to a `$anchor`
+    // (`#pet`), has nothing in this definition for us to retain.
     let $refSchema: unknown;
-    if (typeof $ref === 'string') $refSchema = jsonPointer.get(schema, $ref.substring(1));
+    if ($ref === '#' || $ref.startsWith('#/')) $refSchema = jsonPointer.get(schema, $ref.substring(1));
     if ($refSchema === undefined) {
       // If the schema we have wasn't fully dereferenced or bundled for whatever reason and this
       // `$ref` that we have doesn't exist here we shouldn't try to search for more `$ref` pointers
@@ -310,19 +321,11 @@ export class OpenAPITransformer {
       return;
     }
 
-    const referencedValues = this.queryForRefPointers($refSchema).map(({ value }) => value);
+    const referencedValues = this.findRefs($refSchema);
     // allOf children point back to their parent, so ordinary forward $ref traversal misses them.
     referencedValues.push(...(this.discriminatorChildrenByParentRef.get($ref) ?? []));
 
-    referencedValues.forEach(currRef => {
-      // Because it's possible to have a schema property named `$ref` that is not a `$ref` pointer,
-      // which our JSONPath query would pick up as a false positive, we want to exclude that from
-      // `$ref` matching as it's not a reference pointer.
-      const foundRef = this.toRefString(currRef);
-      if (!foundRef) {
-        return;
-      }
-
+    referencedValues.forEach(foundRef => {
       // If we've already processed this `$ref` then don't send us into an infinite loop of processing
       // circular references.
       if ($refs.has(foundRef)) {
@@ -352,12 +355,130 @@ export class OpenAPITransformer {
    */
   private toRefString(value: unknown): string | null {
     if (typeof value === 'string') {
-      return value;
+      return this.normalizeRef(value);
     } else if (value && typeof value === 'object' && '$ref' in value && typeof value.$ref === 'string') {
-      return value.$ref;
+      return this.normalizeRef(value.$ref);
     }
 
     return null;
+  }
+
+  /**
+   * Rewrite a `$ref` that addresses this definition by its OpenAPI 3.2 `$self` URI into the `#/…`
+   * form that every other `$ref` into the definition has. `$self` is the base URI of the
+   * definition, so `https://example.com/openapi.json#/components/schemas/Pet` and a relative
+   * `openapi.json#/components/schemas/Pet` are the same reference as `#/components/schemas/Pet`.
+   *
+   * A `$ref` into any other document is returned as it was written.
+   *
+   * @see {@link https://spec.openapis.org/oas/v3.2.0.html#openapi-object}
+   */
+  private normalizeRef($ref: string): string {
+    const fragmentAt = $ref.indexOf('#');
+    if (!this.selfURI || fragmentAt <= 0) {
+      return $ref;
+    }
+
+    try {
+      const target = new URL($ref.slice(0, fragmentAt), this.selfURI);
+      return target.href === this.selfURI.href ? $ref.slice(fragmentAt) : $ref;
+    } catch {
+      return $ref;
+    }
+  }
+
+  /** Parse the OpenAPI 3.2 `$self` URI of the definition, without its fragment. */
+  private parseSelfURI(): URL | null {
+    if (!isOpenAPI32(this.definition) || typeof this.definition.$self !== 'string') {
+      return null;
+    }
+
+    try {
+      // `$self` can be relative to wherever the definition was retrieved from, which we don't
+      // know. The base that stands in for it is only ever compared against itself.
+      const selfURI = new URL(this.definition.$self, 'https://openapi.invalid/');
+      selfURI.hash = '';
+      return selfURI;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Find every reference that a part of the definition makes into the definition: its `$ref`
+   * pointers, and the schemas that its discriminators name.
+   *
+   * @param value Part of the definition to look for references within.
+   */
+  private findRefs(value: unknown): string[] {
+    const $refs: string[] = [];
+    this.queryForRefPointers(value).forEach(({ value: ref }) => {
+      // Because it's possible to have a schema property named `$ref` that is not a `$ref` pointer,
+      // which our JSONPath query would pick up as a false positive, we want to exclude that from
+      // `$ref` matching as it's not a reference pointer.
+      const refStr = this.toRefString(ref);
+      if (refStr) {
+        $refs.push(refStr);
+      }
+    });
+
+    return this.findDiscriminatorRefs(value, $refs);
+  }
+
+  /**
+   * Find the schemas that discriminators name in `mapping` and, in OpenAPI 3.2, `defaultMapping`.
+   * These are schema names or URI references rather than `$ref` pointers, so a schema that is
+   * only named there is otherwise seen as unused.
+   *
+   * @see {@link https://spec.openapis.org/oas/v3.2.0.html#discriminator-object}
+   * @param value Part of the definition to look for discriminators within.
+   * @param $refs Collection to add the `$ref` pointers of the named schemas to.
+   */
+  private findDiscriminatorRefs(value: unknown, $refs: string[] = []): string[] {
+    if (!value || typeof value !== 'object') {
+      return $refs;
+    }
+
+    Object.entries(value).forEach(([key, child]) => {
+      // `propertyName` is required, so it tells a Discriminator Object apart from anything else
+      // that is under a `discriminator` key, like a schema property of that name.
+      if (key === 'discriminator' && typeof child?.propertyName === 'string') {
+        const targets: unknown[] =
+          child.mapping && typeof child.mapping === 'object' ? Object.values(child.mapping) : [];
+        if (isOpenAPI32(this.definition)) {
+          targets.push(child.defaultMapping);
+        }
+
+        targets.forEach(target => {
+          const $ref = this.toSchemaRef(target);
+          if ($ref) {
+            $refs.push($ref);
+          }
+        });
+      }
+
+      this.findDiscriminatorRefs(child, $refs);
+    });
+
+    return $refs;
+  }
+
+  /**
+   * Resolve a schema that a discriminator names to a `$ref` pointer. A value that is the name of
+   * a component schema is that schema, and anything else is a URI reference.
+   */
+  private toSchemaRef(target: unknown): string | null {
+    if (typeof target !== 'string') {
+      return null;
+    }
+
+    const schemas = this.definition.components?.schemas;
+    if (schemas && Object.hasOwn(schemas, target)) {
+      return `#/components/schemas/${encodePointer(target)}`;
+    }
+
+    const $ref = this.normalizeRef(target);
+    return $ref.startsWith('#/') ? $ref : null;
   }
 
   /**
@@ -445,20 +566,61 @@ export class OpenAPITransformer {
    * remains as a dangling `$ref`.
    */
   private retainReferencedPathItem(pathItem: PathItemObject | undefined): void {
-    if (!isRef(pathItem) || this.$refs.has(pathItem.$ref)) {
+    if (!isRef(pathItem)) {
       return;
     }
 
-    this.$refs.add(pathItem.$ref);
-    this.accumulateUsedRefs(this.definition, this.$refs, pathItem.$ref);
+    const $ref = this.normalizeRef(pathItem.$ref);
+    if (this.$refs.has($ref)) {
+      return;
+    }
+
+    this.$refs.add($ref);
+    this.accumulateUsedRefs(this.definition, this.$refs, $ref);
   }
 
   /**
    * Record a security scheme so component cleanup keeps it. Scheme names are JSON-Pointer-encoded
    * so they match the same form used for authored `$ref`s (`foo/bar` → `foo~1bar`).
+   *
+   * An OpenAPI 3.2 security requirement can also identify its scheme with a URI reference
+   * (`#/components/securitySchemes/petAuth`). A component with that exact name takes precedence.
+   *
+   * @see {@link https://spec.openapis.org/oas/v3.2.0.html#security-requirement-object}
    */
   private retainSecurityScheme(scheme: string): void {
+    const schemes = this.definition.components?.securitySchemes;
+    if (isOpenAPI32(this.definition) && !(schemes && Object.hasOwn(schemes, scheme))) {
+      const $ref = this.normalizeRef(scheme);
+      if ($ref.startsWith('#/')) {
+        this.$refs.add($ref);
+        return;
+      }
+    }
+
     this.$refs.add(`#/components/securitySchemes/${encodePointer(scheme)}`);
+  }
+
+  /**
+   * Keep the tags that a retained tag names as its OpenAPI 3.2 `parent`, and their parents in
+   * turn. Removing one would leave the child pointing at a tag that no longer exists.
+   *
+   * @see {@link https://spec.openapis.org/oas/v3.2.0.html#tag-object}
+   */
+  private retainParentTags(): void {
+    if (!isOpenAPI32(this.definition)) {
+      return;
+    }
+
+    const parents = new Map((this.definition.tags ?? []).map(tag => [tag.name, tag.parent]));
+
+    // Parents are added to the set as it is iterated, so they are visited in turn.
+    this.usedTags.forEach(tag => {
+      const parent = parents.get(tag);
+      if (typeof parent === 'string') {
+        this.usedTags.add(parent);
+      }
+    });
   }
 
   /** Keep every security scheme named by a security requirement list. */
@@ -542,8 +704,9 @@ export class OpenAPITransformer {
     }
 
     if (isRef(pathItem)) {
-      this.$refs.add(pathItem.$ref);
-      this.accumulateUsedRefs(this.definition, this.$refs, pathItem.$ref);
+      const $ref = this.normalizeRef(pathItem.$ref);
+      this.$refs.add($ref);
+      this.accumulateUsedRefs(this.definition, this.$refs, $ref);
       return;
     }
 
@@ -552,12 +715,7 @@ export class OpenAPITransformer {
         return;
       }
 
-      this.queryForRefPointers(value).forEach(({ value: ref }) => {
-        const refStr = this.toRefString(ref);
-        if (!refStr) {
-          return;
-        }
-
+      this.findRefs(value).forEach(refStr => {
         this.$refs.add(refStr);
         this.accumulateUsedRefs(this.definition, this.$refs, refStr);
       });
@@ -669,12 +827,7 @@ export class OpenAPITransformer {
       return;
     }
 
-    this.queryForRefPointers(parameters).forEach(({ value: ref }) => {
-      const refStr = this.toRefString(ref);
-      if (!refStr) {
-        return;
-      }
-
+    this.findRefs(parameters).forEach(refStr => {
       this.$refs.add(refStr);
       this.accumulateUsedRefs(this.definition, this.$refs, refStr);
     });
@@ -710,8 +863,9 @@ export class OpenAPITransformer {
        * @fixme Resolve referenced Path Items so their operations can be transformed individually.
        */
       if (isRef(pathItem)) {
-        this.$refs.add(pathItem.$ref);
-        this.accumulateUsedRefs(this.definition, this.$refs, pathItem.$ref);
+        const $ref = this.normalizeRef(pathItem.$ref);
+        this.$refs.add($ref);
+        this.accumulateUsedRefs(this.definition, this.$refs, $ref);
       }
 
       // If this Path Item has no operations then it will remain in our resulting API definition,
@@ -737,12 +891,7 @@ export class OpenAPITransformer {
         // are only retained when at least one operation on this path passes all filters.
         this.accumulateParameterRefs(pathItem?.parameters);
 
-        this.queryForRefPointers(operation).forEach(({ value: ref }) => {
-          const refStr = this.toRefString(ref);
-          if (!refStr) {
-            return;
-          }
-
+        this.findRefs(operation).forEach(refStr => {
           this.$refs.add(refStr);
 
           // Re-run through any `$ref` pointers that we found within this operation and search for
@@ -785,8 +934,9 @@ export class OpenAPITransformer {
        * @fixme Resolve referenced Path Items so their operations can be transformed individually.
        */
       if (typeof webhook.$ref === 'string') {
-        this.$refs.add(webhook.$ref);
-        this.accumulateUsedRefs(definition, this.$refs, webhook.$ref);
+        const $ref = this.normalizeRef(webhook.$ref);
+        this.$refs.add($ref);
+        this.accumulateUsedRefs(definition, this.$refs, $ref);
       }
 
       // If this webhook has no operations then it will remain in our resulting API definition, so
@@ -812,12 +962,7 @@ export class OpenAPITransformer {
         // are only retained when at least one operation on this webhook passes all filters.
         this.accumulateParameterRefs(webhook.parameters);
 
-        this.queryForRefPointers(operation).forEach(({ value: ref }) => {
-          const refStr = this.toRefString(ref);
-          if (!refStr) {
-            return;
-          }
-
+        this.findRefs(operation).forEach(refStr => {
           this.$refs.add(refStr);
           this.accumulateUsedRefs(definition, this.$refs, refStr);
         });
@@ -923,10 +1068,6 @@ export class OpenAPITransformer {
           'All paths in the API definition were removed. Did you supply the right path name to reduce by?',
         );
       }
-
-      if (webhooks && Object.keys(webhooks).length) {
-        delete this.definition.paths;
-      }
     }
   }
 
@@ -1007,8 +1148,25 @@ export class OpenAPITransformer {
         delete definition.webhooks?.[webhookName];
       }
     });
+  }
 
-    if (!Object.keys(definition.webhooks).length) {
+  /**
+   * Remove a `paths` or `webhooks` object that has nothing left in it, as long as the other one
+   * is still there. An OpenAPI 3.1 or 3.2 definition has to have `paths`, `webhooks`, or
+   * `components`, and whether any components remain isn't known yet, so one of the two is always
+   * retained even when it is empty.
+   */
+  private removeEmptiedPathsAndWebhooks(): void {
+    const definition = this.definition;
+    if (!hasWebhooks(definition)) {
+      return;
+    }
+
+    if (Object.keys(definition.webhooks).length) {
+      if (!Object.keys(definition.paths || {}).length) {
+        delete definition.paths;
+      }
+    } else if ('paths' in definition) {
       delete (definition as { webhooks?: unknown }).webhooks;
     }
   }

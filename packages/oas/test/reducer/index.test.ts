@@ -6,6 +6,7 @@ import petstore from '@readme/oas-examples/3.0/json/petstore.json' with { type: 
 import uspto from '@readme/oas-examples/3.0/json/uspto.json' with { type: 'json' };
 import trainTravel from '@readme/oas-examples/3.1/json/train-travel.json' with { type: 'json' };
 import webhooks from '@readme/oas-examples/3.1/json/webhooks.json' with { type: 'json' };
+import tagGrouping from '@readme/oas-examples/3.2/json/tag-grouping.json' with { type: 'json' };
 import webhooks32 from '@readme/oas-examples/3.2/json/webhooks.json' with { type: 'json' };
 import toBeAValidOpenAPIDefinition from 'jest-expect-openapi';
 import { assert, describe, expect, it } from 'vitest';
@@ -1451,6 +1452,91 @@ describe('OpenAPIReducer', () => {
     });
   });
 
+  describe('OpenAPI 3.2 references that are not a local `$ref`', () => {
+    const ok = { responses: { 200: { description: 'OK' } } };
+
+    it('should retain the parents of the tags that the reduced operations use', async () => {
+      const reduced = OpenAPIReducer.init(tagGrouping as OpenAPIDocument)
+        .byTag('books')
+        .reduce();
+
+      await expect(reduced).toBeAValidOpenAPIDefinition();
+
+      expect(reduced.tags?.map(tag => tag.name)).toStrictEqual([
+        'storefront',
+        'catalog',
+        'books',
+        'preview',
+        'public',
+        'partner',
+      ]);
+    });
+
+    it('should retain a security scheme that a reduced operation requires by URI', async () => {
+      const definition = {
+        openapi: '3.2.0',
+        info: { title: 'Security requirement by URI', version: '1.0.0' },
+        paths: {
+          '/pets': { get: { security: [{ '#/components/securitySchemes/petAuth': [] }], ...ok } },
+          '/admin': { get: { security: [{ adminAuth: [] }], ...ok } },
+        },
+        components: {
+          securitySchemes: {
+            petAuth: { type: 'http', scheme: 'bearer' },
+            adminAuth: { type: 'http', scheme: 'basic' },
+          },
+        },
+      } as OpenAPIDocument;
+
+      const reduced = OpenAPIReducer.init(definition).byPath('/pets').reduce();
+
+      await expect(reduced).toBeAValidOpenAPIDefinition();
+
+      expect(Object.keys(reduced.components?.securitySchemes || {})).toStrictEqual(['petAuth']);
+    });
+
+    it('should retain the schemas that a discriminator names and a component referenced through `$self`', () => {
+      const definition = {
+        openapi: '3.2.0',
+        $self: 'https://example.com/apis/openapi.json',
+        info: { title: 'Discriminator and `$self`', version: '1.0.0' },
+        paths: {
+          '/pets': {
+            get: {
+              responses: {
+                200: {
+                  description: 'OK',
+                  content: {
+                    'application/json': {
+                      schema: { $ref: 'https://example.com/apis/openapi.json#/components/schemas/Pet' },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          '/admin': { get: ok },
+        },
+        components: {
+          schemas: {
+            Pet: {
+              oneOf: [{ $ref: '#/components/schemas/Cat' }],
+              discriminator: { propertyName: 'kind', mapping: { dog: 'Dog' }, defaultMapping: 'OtherPet' },
+            },
+            Cat: { type: 'object' },
+            Dog: { type: 'object' },
+            OtherPet: { type: 'object' },
+            Unused: { type: 'object' },
+          },
+        },
+      } as OpenAPIDocument;
+
+      const reduced = OpenAPIReducer.init(definition).byPath('/pets').reduce();
+
+      expect(Object.keys(reduced.components?.schemas || {})).toStrictEqual(['Pet', 'Cat', 'Dog', 'OtherPet']);
+    });
+  });
+
   describe('quirks', () => {
     it('should preserved deeply nested `example` refs', async () => {
       const reduced = OpenAPIReducer.init(reduceQuirks as OpenAPIDocument)
@@ -1462,6 +1548,30 @@ describe('OpenAPIReducer', () => {
       expect(reduced.components?.examples).toHaveProperty('event-search');
       expect(reduced.components?.examples).toHaveProperty('event-min');
       expect(reduced.components?.examples).toHaveProperty('event-all');
+    });
+
+    it.each([
+      ['another document', 'https://example.com/schemas/pet.json'],
+      ['a relative file', 'schemas/pet.json#/Pet'],
+      ['a `$anchor`', '#pet'],
+    ])('should leave a `$ref` to %s as it is', (_, $ref) => {
+      const pets = {
+        get: { responses: { 200: { description: 'OK', content: { 'application/json': { schema: { $ref } } } } } },
+      };
+      const definition = {
+        openapi: '3.1.0',
+        info: { title: 'External `$ref`', version: '1.0.0' },
+        paths: {
+          '/pets': pets,
+          '/admin': { get: { responses: { 200: { $ref: '#/components/responses/Admin' } } } },
+        },
+        components: { responses: { Admin: { description: 'OK' } } },
+      } as OpenAPIDocument;
+
+      const reduced = OpenAPIReducer.init(definition).byPath('/pets').reduce();
+
+      expect(reduced.paths).toStrictEqual({ '/pets': pets });
+      expect(reduced).not.toHaveProperty('components');
     });
   });
 });
