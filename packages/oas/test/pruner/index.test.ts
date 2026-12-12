@@ -306,6 +306,39 @@ describe('OpenAPIPruner', () => {
     );
   });
 
+  it('reports the referenced operation rather than a path that it references in turn', () => {
+    const schema = '/responses/200/content/application~1json/schema';
+    const definition = {
+      openapi: '3.1.0',
+      info: { title: 'Chain of referenced operations', version: '1.0.0' },
+      paths: {
+        '/a': {
+          get: { responses: { 200: { description: 'OK', content: { 'application/json': { schema: {} } } } } },
+        },
+        '/b': {
+          post: {
+            requestBody: { content: { 'application/json': { schema: { $ref: `#/paths/~1a/get${schema}` } } } },
+            responses: { 200: { description: 'OK', content: { 'application/json': { schema: {} } } } },
+          },
+        },
+        '/c': {
+          get: {
+            responses: {
+              200: {
+                description: 'OK',
+                content: { 'application/json': { schema: { $ref: `#/paths/~1b/post${schema}` } } },
+              },
+            },
+          },
+        },
+      },
+    } as OpenAPIDocument;
+
+    expect(() => {
+      OpenAPIPruner.init(definition).removePath('/a').removeOperation('/b', 'post').prune();
+    }).toThrow('Cannot remove operation `POST /b` because it is referenced.');
+  });
+
   it('refuses to remove a Path Item that another path `$ref`s', () => {
     const definition = refPathItem as OAS31Document;
 

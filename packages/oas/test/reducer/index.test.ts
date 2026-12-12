@@ -30,6 +30,18 @@ import tagQuirks from '../__datasets__/tag-quirks.json' with { type: 'json' };
 // oxlint-disable-next-line vitest/require-hook
 expect.extend({ toBeAValidOpenAPIDefinition });
 
+function respondsWith(schema: Record<string, unknown>) {
+  return { responses: { 200: { description: 'OK', content: { 'application/json': { schema } } } } };
+}
+
+/** An operation whose request body is a `$ref` to a component schema. */
+function acceptsAndRespondsWith(body: string, schema: Record<string, unknown> = { type: 'object' }) {
+  return {
+    requestBody: { content: { 'application/json': { schema: { $ref: `#/components/schemas/${body}` } } } },
+    ...respondsWith(schema),
+  };
+}
+
 describe('OpenAPIReducer', () => {
   it('should not do anything if no reducers are supplied', () => {
     const reduced = OpenAPIReducer.init(petstore as OpenAPIDocument).reduce();
@@ -1370,6 +1382,237 @@ describe('OpenAPIReducer', () => {
         }).toThrow(
           'All paths and webhooks in the API definition were removed. Did you supply the right path, operation, or webhook to reduce by?',
         );
+      });
+    });
+  });
+
+  describe('operations that are only retained because they are referenced', () => {
+    const petResponse = '/post/responses/200/content/application~1json/schema';
+
+    it('should retain everything that a referenced operation uses', async () => {
+      const definition = {
+        openapi: '3.1.0',
+        info: { title: 'Referenced operation', version: '1.0.0' },
+        tags: [{ name: 'cats' }, { name: 'pets' }, { name: 'unused' }],
+        paths: {
+          '/cats': { get: { tags: ['cats'], ...respondsWith({ $ref: `#/paths/~1pets${petResponse}` }) } },
+          '/pets': {
+            parameters: [{ $ref: '#/components/parameters/tenant' }],
+            get: { tags: ['unused'], ...respondsWith({ $ref: '#/components/schemas/Unused' }) },
+            post: {
+              tags: ['pets'],
+              security: [{ petAuth: [] }],
+              parameters: [{ $ref: '#/components/parameters/dryRun' }],
+              ...acceptsAndRespondsWith('NewPet'),
+            },
+          },
+        },
+        components: {
+          parameters: {
+            dryRun: { name: 'dryRun', in: 'query', schema: { type: 'boolean' } },
+            tenant: { name: 'tenant', in: 'header', schema: { $ref: '#/components/schemas/Tenant' } },
+            unused: { name: 'unused', in: 'query', schema: { type: 'string' } },
+          },
+          schemas: {
+            NewPet: { type: 'object', properties: { owner: { $ref: '#/components/schemas/Owner' } } },
+            Owner: { type: 'object' },
+            Tenant: { type: 'string' },
+            Unused: { type: 'object' },
+          },
+          securitySchemes: {
+            petAuth: { type: 'http', scheme: 'bearer' },
+            unused: { type: 'http', scheme: 'basic' },
+          },
+        },
+      } as OpenAPIDocument;
+
+      const reduced = OpenAPIReducer.init(definition).byPath('/cats').reduce();
+
+      await expect(reduced).toBeAValidOpenAPIDefinition();
+
+      expect(reduced.paths).toStrictEqual({
+        '/cats': definition.paths?.['/cats'],
+        '/pets': {
+          parameters: [{ $ref: '#/components/parameters/tenant' }],
+          post: definition.paths?.['/pets']?.post,
+        },
+      });
+      expect(Object.keys(reduced.components?.parameters || {})).toStrictEqual(['dryRun', 'tenant']);
+      expect(Object.keys(reduced.components?.schemas || {})).toStrictEqual(['NewPet', 'Owner', 'Tenant']);
+      expect(Object.keys(reduced.components?.securitySchemes || {})).toStrictEqual(['petAuth']);
+      expect(reduced.tags).toStrictEqual([{ name: 'cats' }, { name: 'pets' }]);
+    });
+
+    it('should retain what is used by operations that are referenced by a referenced operation', async () => {
+      const definition = {
+        openapi: '3.1.0',
+        info: { title: 'Chain of referenced operations', version: '1.0.0' },
+        paths: {
+          '/a': { get: respondsWith({ $ref: `#/paths/~1b${petResponse}` }) },
+          '/b': { post: acceptsAndRespondsWith('B', { $ref: `#/paths/~1c${petResponse}` }) },
+          '/c': { post: acceptsAndRespondsWith('C', { $ref: `#/webhooks/d${petResponse}` }) },
+          '/unused': { post: acceptsAndRespondsWith('Unused') },
+        },
+        webhooks: {
+          d: { post: acceptsAndRespondsWith('D'), delete: acceptsAndRespondsWith('Unused') },
+        },
+        components: {
+          schemas: {
+            B: { type: 'object' },
+            C: { type: 'object' },
+            D: { type: 'object' },
+            Unused: { type: 'object' },
+          },
+        },
+      } as OpenAPIDocument;
+
+      const reduced = OpenAPIReducer.init(definition).byPath('/a').byWebhook('d', 'get').reduce();
+
+      await expect(reduced).toBeAValidOpenAPIDefinition();
+
+      expect(Object.keys(reduced.paths || {})).toStrictEqual(['/a', '/b', '/c']);
+      expect(reduced.webhooks).toStrictEqual({ d: { post: definition.webhooks?.d?.post } });
+      expect(Object.keys(reduced.components?.schemas || {})).toStrictEqual(['B', 'C', 'D']);
+    });
+
+    it('should retain what a path operation uses when a selected webhook references it', async () => {
+      const definition = {
+        openapi: '3.1.0',
+        info: { title: 'Webhook that references a path', version: '1.0.0' },
+        paths: {
+          '/pets': { post: acceptsAndRespondsWith('NewPet'), get: acceptsAndRespondsWith('Unused') },
+        },
+        webhooks: {
+          petCreated: { post: respondsWith({ $ref: `#/paths/~1pets${petResponse}` }) },
+        },
+        components: { schemas: { NewPet: { type: 'object' }, Unused: { type: 'object' } } },
+      } as OpenAPIDocument;
+
+      const reduced = OpenAPIReducer.init(definition).byWebhook('petCreated').reduce();
+
+      await expect(reduced).toBeAValidOpenAPIDefinition();
+
+      expect(reduced.paths).toStrictEqual({ '/pets': { post: definition.paths?.['/pets']?.post } });
+      expect(reduced.components).toStrictEqual({ schemas: { NewPet: { type: 'object' } } });
+    });
+
+    it('should retain what every operation uses when their whole Path Item is referenced', async () => {
+      const definition = {
+        openapi: '3.1.0',
+        info: { title: 'Referenced Path Item', version: '1.0.0' },
+        paths: {
+          '/cats': { $ref: '#/paths/~1pets' },
+          '/pets': { post: acceptsAndRespondsWith('NewPet'), put: acceptsAndRespondsWith('UpdatedPet') },
+          '/unused': { post: acceptsAndRespondsWith('Unused') },
+        },
+        components: {
+          schemas: { NewPet: { type: 'object' }, UpdatedPet: { type: 'object' }, Unused: { type: 'object' } },
+        },
+      } as OpenAPIDocument;
+
+      const reduced = OpenAPIReducer.init(definition).byPath('/cats').reduce();
+
+      await expect(reduced).toBeAValidOpenAPIDefinition();
+
+      expect(reduced.paths).toStrictEqual({
+        '/cats': definition.paths?.['/cats'],
+        '/pets': definition.paths?.['/pets'],
+      });
+      expect(Object.keys(reduced.components?.schemas || {})).toStrictEqual(['NewPet', 'UpdatedPet']);
+    });
+
+    it('should retain what is used by the operations declared next to a `$ref` on a referenced Path Item', () => {
+      const definition = {
+        openapi: '3.1.0',
+        info: { title: 'Referenced `$ref` Path Item', version: '1.0.0' },
+        tags: [{ name: 'pets' }, { name: 'unused' }],
+        paths: {
+          '/cats': { get: respondsWith({ $ref: `#/paths/~1pets${petResponse}` }) },
+          '/pets': {
+            $ref: '#/components/pathItems/pets',
+            parameters: [{ $ref: '#/components/parameters/tenant' }],
+            put: { tags: ['pets'], security: [{ petAuth: [] }], ...acceptsAndRespondsWith('UpdatedPet') },
+          },
+        },
+        components: {
+          parameters: { tenant: { name: 'tenant', in: 'header', schema: { type: 'string' } } },
+          pathItems: { pets: { post: acceptsAndRespondsWith('NewPet') } },
+          schemas: { NewPet: { type: 'object' }, UpdatedPet: { type: 'object' }, Unused: { type: 'object' } },
+          securitySchemes: { petAuth: { type: 'http', scheme: 'bearer' } },
+        },
+      } as OpenAPIDocument;
+
+      const reduced = OpenAPIReducer.init(definition).byPath('/cats').reduce();
+
+      expect(reduced.paths).toStrictEqual(definition.paths);
+      expect(reduced.components).toStrictEqual({
+        parameters: definition.components?.parameters,
+        pathItems: definition.components?.pathItems,
+        schemas: { NewPet: { type: 'object' }, UpdatedPet: { type: 'object' } },
+        securitySchemes: definition.components?.securitySchemes,
+      });
+      expect(reduced.tags).toStrictEqual([{ name: 'pets' }]);
+    });
+
+    it('should retain what a referenced OpenAPI 3.2 `additionalOperations` entry uses', async () => {
+      const definition = {
+        openapi: '3.2.0',
+        info: { title: 'Referenced `additionalOperations` entry', version: '1.0.0' },
+        paths: {
+          '/cats': {
+            get: respondsWith({
+              $ref: '#/paths/~1pets/additionalOperations/COPY/responses/200/content/application~1json/schema',
+            }),
+          },
+          '/pets': {
+            additionalOperations: { COPY: acceptsAndRespondsWith('CopiedPet'), LOCK: acceptsAndRespondsWith('Unused') },
+          },
+        },
+        components: { schemas: { CopiedPet: { type: 'object' }, Unused: { type: 'object' } } },
+      } as OpenAPIDocument;
+
+      const reduced = OpenAPIReducer.init(definition).byPath('/cats').reduce();
+
+      await expect(reduced).toBeAValidOpenAPIDefinition();
+
+      expect(reduced.paths?.['/pets']).toStrictEqual({
+        additionalOperations: { COPY: acceptsAndRespondsWith('CopiedPet') },
+      });
+      expect(reduced.components).toStrictEqual({ schemas: { CopiedPet: { type: 'object' } } });
+    });
+
+    it('should handle operations that reference each other', async () => {
+      const definition = {
+        openapi: '3.1.0',
+        info: { title: 'Operations that reference each other', version: '1.0.0' },
+        paths: {
+          '/a': { get: { responses: { 200: { $ref: '#/paths/~1b/post/responses/200' } } } },
+          '/b': {
+            post: {
+              requestBody: { $ref: '#/paths/~1c/post/requestBody' },
+              responses: { 200: { $ref: '#/components/responses/B' } },
+            },
+          },
+          '/c': {
+            post: {
+              requestBody: { content: { 'application/json': { schema: { $ref: '#/components/schemas/C' } } } },
+              responses: { 200: { $ref: '#/paths/~1b/post/responses/200' } },
+            },
+          },
+        },
+        components: {
+          responses: { B: { description: 'OK' }, Unused: { description: 'OK' } },
+          schemas: { C: { type: 'object' }, Unused: { type: 'object' } },
+        },
+      } as OpenAPIDocument;
+      const reduced = OpenAPIReducer.init(definition).byPath('/a').reduce();
+
+      await expect(reduced).toBeAValidOpenAPIDefinition();
+
+      expect(Object.keys(reduced.paths || {})).toStrictEqual(['/a', '/b', '/c']);
+      expect(reduced.components).toStrictEqual({
+        responses: { B: { description: 'OK' } },
+        schemas: { C: { type: 'object' } },
       });
     });
   });
