@@ -512,6 +512,54 @@ describe('OpenAPIPruner', () => {
         OpenAPIPruner.init(definition).removeOperation('/files/{id}', 'COPY').prune();
       }).toThrow('Cannot remove operation `COPY /files/{id}` because it is referenced.');
     });
+
+    it('removes the `additionalOperations` map together with its last entry', () => {
+      const definition = {
+        openapi: '3.2.0',
+        info: { title: 'Last `additionalOperations` entry', version: '1.0.0' },
+        paths: {
+          '/files': { get: ok, additionalOperations: { COPY: ok } },
+          '/copies': { additionalOperations: { COPY: ok } },
+        },
+      } as OpenAPIDocument;
+
+      const pruned = OpenAPIPruner.init(definition)
+        .removeOperation('/files', 'copy')
+        .removeOperation('/copies', 'copy')
+        .prune();
+
+      expect(pruned.paths).toStrictEqual({ '/files': { get: ok } });
+    });
+
+    it('removes a fixed method without touching an `additionalOperations` entry that repeats it', () => {
+      const definition = {
+        openapi: '3.2.0',
+        info: { title: '`additionalOperations` repeating a fixed method', version: '1.0.0' },
+        paths: {
+          '/files': { get: ok, put: ok, additionalOperations: { GET: ok, COPY: ok } },
+        },
+      } as OpenAPIDocument;
+
+      const pruned = OpenAPIPruner.init(definition).removeOperation('/files', 'get').prune();
+
+      expect(pruned.paths).toStrictEqual({
+        '/files': { put: ok, additionalOperations: { GET: ok, COPY: ok } },
+      });
+    });
+
+    it('ignores `additionalOperations` on a definition that is not OpenAPI 3.2', () => {
+      const definition = {
+        openapi: '3.1.0',
+        info: { title: '`additionalOperations` before OpenAPI 3.2', version: '1.0.0' },
+        paths: {
+          '/files': { get: ok, additionalOperations: { COPY: ok } },
+        },
+      } as OpenAPIDocument;
+
+      const pruned = OpenAPIPruner.init(definition).removeOperation('/files', 'COPY').prune();
+
+      expect(pruned).toStrictEqual(definition);
+    });
   });
 
   describe('percent-encoded `$ref` pointers', () => {
@@ -648,5 +696,245 @@ describe('OpenAPIPruner', () => {
 
       expect(pruned.components).toStrictEqual({ schemas: { '100%': { type: 'object' } } });
     });
+  });
+
+  describe('Path Items that are a `$ref`', () => {
+    const petCollection = {
+      get: { operationId: 'listPets', tags: ['internal'], ...ok },
+      put: { operationId: 'replacePets', ...ok },
+    };
+
+    it('leaves an operation behind a `$ref` in place when it is removed by operation ID or tag', () => {
+      const definition = {
+        openapi: '3.1.0',
+        info: { title: 'Operations behind a Path Item `$ref`', version: '1.0.0' },
+        paths: {
+          '/pets': { $ref: '#/components/pathItems/petCollection' },
+          '/store/pets': { $ref: '#/components/pathItems/petCollection' },
+        },
+        components: { pathItems: { petCollection } },
+      } as OpenAPIDocument;
+
+      expect(OpenAPIPruner.init(definition).removeOperationId('listPets').prune()).toStrictEqual(definition);
+      expect(OpenAPIPruner.init(definition).removeTag('internal').prune()).toStrictEqual(definition);
+    });
+
+    it('follows a chain of `$ref`s when a whole path is removed', () => {
+      const definition = {
+        openapi: '3.1.0',
+        info: { title: 'Chain of Path Item `$ref`s', version: '1.0.0' },
+        paths: {
+          '/pets': { $ref: '#/components/pathItems/alias' },
+          '/extra': { get: ok },
+        },
+        components: {
+          pathItems: {
+            alias: { $ref: '#/components/pathItems/petCollection' },
+            petCollection,
+          },
+        },
+      } as OpenAPIDocument;
+
+      expect(OpenAPIPruner.init(definition).removeOperation('/pets', 'get').prune()).toStrictEqual(definition);
+      expect(OpenAPIPruner.init(definition).removePath('/extra').prune()).toStrictEqual({
+        ...definition,
+        paths: { '/pets': { $ref: '#/components/pathItems/alias' } },
+      });
+
+      const pruned = OpenAPIPruner.init(definition).removePath('/pets').prune();
+
+      expect(pruned.paths).toStrictEqual({ '/extra': { get: ok } });
+      expect(pruned).not.toHaveProperty('components');
+    });
+
+    it('leaves the target in place when a path that `$ref`s another path is removed', () => {
+      const definition = {
+        openapi: '3.1.0',
+        info: { title: 'Path Item `$ref` to another path', version: '1.0.0' },
+        paths: {
+          '/pets': { $ref: '#/paths/~1animals' },
+          '/animals': petCollection,
+        },
+      } as OpenAPIDocument;
+
+      expect(OpenAPIPruner.init(definition).removeOperation('/pets', 'get').prune()).toStrictEqual(definition);
+      expect(OpenAPIPruner.init(definition).removePath('/pets').prune().paths).toStrictEqual({
+        '/animals': petCollection,
+      });
+    });
+
+    describe.each([
+      ['does not exist', '#/components/pathItems/unknown'],
+      ['is external', './path-items.json#/petCollection'],
+      ['is empty', ''],
+      ['points back to itself', '#/paths/~1pets'],
+      ['points at an object prototype', '#/__proto__'],
+      ['does not point at a Path Item', '#/info/title'],
+    ])('given a `$ref` that %s', (_, $ref) => {
+      const definition = {
+        openapi: '3.1.0',
+        info: { title: 'Path Item `$ref` that cannot be followed', version: '1.0.0' },
+        paths: {
+          '/pets': { $ref, get: ok },
+          '/extra': { get: ok },
+        },
+      } as OpenAPIDocument;
+
+      it('leaves the Path Item in place when one of its operations is removed', () => {
+        expect(OpenAPIPruner.init(definition).removeOperation('/pets', 'get').prune()).toStrictEqual(definition);
+      });
+
+      it('leaves the Path Item in place when another path is removed', () => {
+        expect(OpenAPIPruner.init(definition).removePath('/extra').prune().paths).toStrictEqual({
+          '/pets': { $ref, get: ok },
+        });
+      });
+
+      it('removes the Path Item when the whole path is removed', () => {
+        expect(OpenAPIPruner.init(definition).removePath('/pets').prune().paths).toStrictEqual({
+          '/extra': { get: ok },
+        });
+      });
+    });
+
+    it('handles Path Items that `$ref` each other', () => {
+      const definition = {
+        openapi: '3.1.0',
+        info: { title: 'Circular Path Item `$ref`s', version: '1.0.0' },
+        paths: {
+          '/pets': { $ref: '#/paths/~1animals' },
+          '/animals': { $ref: '#/paths/~1pets' },
+          '/extra': { get: ok },
+        },
+      } as OpenAPIDocument;
+
+      expect(OpenAPIPruner.init(definition).removeOperation('/pets', 'get').prune()).toStrictEqual(definition);
+      expect(OpenAPIPruner.init(definition).removePath('/extra').prune().paths).toStrictEqual({
+        '/pets': { $ref: '#/paths/~1animals' },
+        '/animals': { $ref: '#/paths/~1pets' },
+      });
+
+      expect(() => OpenAPIPruner.init(definition).removePath('/pets').prune()).toThrow(
+        'Cannot remove path `/pets` because one of its operations is referenced.',
+      );
+    });
+
+    it('does not remove anything from what a `$ref` to something other than a Path Item points at', () => {
+      const definition = {
+        openapi: '3.1.0',
+        info: { title: 'Path Item `$ref` to a schema', version: '1.0.0' },
+        paths: {
+          '/flags': { $ref: '#/components/schemas/Flags/properties' },
+          '/extra': { get: ok },
+        },
+        components: {
+          schemas: {
+            Flags: { type: 'object', properties: { delete: { type: 'boolean' }, name: { type: 'string' } } },
+          },
+        },
+      } as OpenAPIDocument;
+
+      expect(OpenAPIPruner.init(definition).removeOperation('/flags', 'delete').prune()).toStrictEqual(definition);
+    });
+
+    it('does not reach an object prototype through a `$ref` or a name', () => {
+      const definition = {
+        openapi: '3.1.0',
+        info: { title: 'Prototype pointers and names', version: '1.0.0' },
+        paths: {
+          '/pets': { $ref: '#/__proto__' },
+          '/animals': { $ref: '#/constructor/prototype' },
+          '/extra': { get: ok },
+        },
+      } as OpenAPIDocument;
+
+      // `trace` is a fixed method, so if a `$ref` could reach `Object.prototype` this would be
+      // found there as an operation. It is only in place while the definition is pruned.
+      // oxlint-disable-next-line no-extend-native -- This is what a polluted prototype looks like.
+      Object.defineProperty(Object.prototype, 'trace', { value: ok, configurable: true, enumerable: true });
+
+      let pruned: OpenAPIDocument;
+      let isStillDefined: boolean;
+      try {
+        pruned = OpenAPIPruner.init(definition)
+          .removeOperation('/pets', 'trace')
+          .removeOperation('/extra', 'constructor')
+          .removePath('/animals')
+          .removePath('constructor')
+          .removePath('__proto__')
+          .prune();
+
+        isStillDefined = Object.hasOwn(Object.prototype, 'trace');
+      } finally {
+        delete (Object.prototype as { trace?: unknown }).trace;
+      }
+
+      expect(isStillDefined).toBe(true);
+      expect(pruned.paths).toStrictEqual({
+        '/pets': { $ref: '#/__proto__' },
+        '/extra': { get: ok },
+      });
+    });
+  });
+
+  it('leaves a link to a removed operation as it is', () => {
+    const definition = {
+      openapi: '3.1.0',
+      info: { title: 'Links to a removed operation', version: '1.0.0' },
+      paths: {
+        '/pets': { get: { operationId: 'listPets', ...ok } },
+        '/owners': {
+          get: {
+            responses: {
+              200: {
+                description: 'OK',
+                links: {
+                  byOperationId: { operationId: 'listPets' },
+                  byOperationRef: { operationRef: '#/paths/~1pets/get' },
+                },
+              },
+            },
+          },
+        },
+      },
+    } as OpenAPIDocument;
+
+    const pruned = OpenAPIPruner.init(definition).removePath('/pets').prune();
+
+    expect(pruned.paths).toStrictEqual({ '/owners': definition.paths?.['/owners'] });
+  });
+
+  it('removes every path whose name matches when paths only differ by casing', () => {
+    const definition = {
+      openapi: '3.1.0',
+      info: { title: 'Paths that only differ by casing', version: '1.0.0' },
+      paths: {
+        '/Pets': { get: ok },
+        '/pets': { get: ok },
+        '/owners': { get: ok },
+      },
+    } as OpenAPIDocument;
+
+    expect(OpenAPIPruner.init(definition).removePath('/pets').prune().paths).toStrictEqual({
+      '/owners': { get: ok },
+    });
+  });
+
+  it('prunes a definition that is frozen', () => {
+    const deepFreeze = <T extends object>(value: T): T => {
+      Object.values(value).forEach(child => {
+        if (child && typeof child === 'object') {
+          deepFreeze(child);
+        }
+      });
+
+      return Object.freeze(value);
+    };
+
+    const definition = deepFreeze(structuredClone(pruner)) as OpenAPIDocument;
+    const pruned = OpenAPIPruner.init(definition).removePath('/admin').prune();
+
+    expect(pruned.paths).not.toHaveProperty('/admin');
+    expect(definition.paths).toHaveProperty('/admin');
   });
 });
