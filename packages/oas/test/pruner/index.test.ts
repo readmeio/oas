@@ -19,6 +19,12 @@ import securityRootLevel from '../__datasets__/security-root-level.json' with { 
 // oxlint-disable-next-line vitest/require-hook
 expect.extend({ toBeAValidOpenAPIDefinition });
 
+const ok = { responses: { 200: { description: 'OK' } } };
+
+function respondsWith(schema: Record<string, unknown>) {
+  return { responses: { 200: { description: 'OK', content: { 'application/json': { schema } } } } };
+}
+
 describe('OpenAPIPruner', () => {
   it('removes paths and operations together with dependencies that are no longer reachable', async () => {
     const definition = pruner as OpenAPIDocument;
@@ -505,6 +511,142 @@ describe('OpenAPIPruner', () => {
       expect(() => {
         OpenAPIPruner.init(definition).removeOperation('/files/{id}', 'COPY').prune();
       }).toThrow('Cannot remove operation `COPY /files/{id}` because it is referenced.');
+    });
+  });
+
+  describe('percent-encoded `$ref` pointers', () => {
+    it('refuses to remove a path or operation that is referenced through a percent-encoded pointer', () => {
+      const definition = {
+        openapi: '3.1.0',
+        info: { title: 'Percent-encoded pointer into a path', version: '1.0.0' },
+        paths: {
+          '/pets/{id}': { get: respondsWith({ type: 'object' }) },
+          '/owners': {
+            get: respondsWith({
+              $ref: '#/paths/~1pets~1%7Bid%7D/get/responses/200/content/application~1json/schema',
+            }),
+          },
+        },
+      } as OpenAPIDocument;
+
+      expect(() => OpenAPIPruner.init(definition).removePath('/pets/{id}').prune()).toThrow(
+        'Cannot remove path `/pets/{id}` because one of its operations is referenced.',
+      );
+
+      expect(() => OpenAPIPruner.init(definition).removeOperation('/pets/{id}', 'get').prune()).toThrow(
+        'Cannot remove operation `GET /pets/{id}` because it is referenced.',
+      );
+    });
+
+    it('refuses to remove a webhook that is referenced through a percent-encoded pointer', () => {
+      const definition = {
+        openapi: '3.1.0',
+        info: { title: 'Percent-encoded pointer into a webhook', version: '1.0.0' },
+        paths: {
+          '/pets': {
+            get: respondsWith({
+              $ref: '#/webhooks/pet%2Dcreated/post/responses/200/content/application~1json/schema',
+            }),
+          },
+        },
+        webhooks: {
+          'pet-created': { post: respondsWith({ type: 'object' }) },
+        },
+      } as OpenAPIDocument;
+
+      expect(() => OpenAPIPruner.init(definition).removeWebhook('pet-created').prune()).toThrow(
+        'Cannot remove webhook `pet-created` because one of its operations is referenced.',
+      );
+
+      expect(() => OpenAPIPruner.init(definition).removeWebhook('pet-created', 'post').prune()).toThrow(
+        'Cannot remove operation `POST pet-created` because it is referenced.',
+      );
+    });
+
+    it('refuses to remove an `additionalOperations` entry that is referenced through a percent-encoded pointer', () => {
+      const definition = {
+        openapi: '3.2.0',
+        info: { title: 'Percent-encoded pointer into `additionalOperations`', version: '1.0.0' },
+        paths: {
+          '/devices': { additionalOperations: { 'M-SEARCH': respondsWith({ type: 'object' }) } },
+          '/pets': {
+            get: respondsWith({
+              $ref: '#/paths/~1devices/additionalOperations/M%2DSEARCH/responses/200/content/application~1json/schema',
+            }),
+          },
+        },
+      } as OpenAPIDocument;
+
+      expect(() => OpenAPIPruner.init(definition).removeOperation('/devices', 'M-SEARCH').prune()).toThrow(
+        'Cannot remove operation `M-SEARCH /devices` because it is referenced.',
+      );
+    });
+
+    it('retains components that are only reached through a percent-encoded `$ref`', async () => {
+      const definition = {
+        openapi: '3.1.0',
+        info: { title: 'Percent-encoded pointers to components', version: '1.0.0' },
+        paths: {
+          '/pets': { $ref: '#/components/pathItems/pet%2Ecollection' },
+          '/owners': { get: respondsWith({ $ref: '#/components/schemas/Owner%2EV1' }) },
+          '/extra': { get: respondsWith({ $ref: '#/components/schemas/Extra' }) },
+        },
+        components: {
+          pathItems: {
+            'pet.collection': { get: respondsWith({ $ref: '#/components/schemas/Pet' }) },
+          },
+          schemas: {
+            'Owner.V1': { type: 'object', properties: { address: { $ref: '#/components/schemas/Address' } } },
+            Address: { type: 'object' },
+            Pet: { type: 'object' },
+            Extra: { type: 'object' },
+          },
+        },
+      };
+
+      const pruned = OpenAPIPruner.init(definition as OpenAPIDocument)
+        .removePath('/extra')
+        .prune();
+
+      await expect(pruned).toBeAValidOpenAPIDefinition();
+
+      // The `$ref`s are left as they were authored.
+      expect(pruned.paths).toStrictEqual({
+        '/pets': definition.paths['/pets'],
+        '/owners': definition.paths['/owners'],
+      });
+
+      expect(pruned.components).toStrictEqual({
+        pathItems: definition.components.pathItems,
+        schemas: {
+          'Owner.V1': definition.components.schemas['Owner.V1'],
+          Address: definition.components.schemas.Address,
+          Pet: definition.components.schemas.Pet,
+        },
+      });
+    });
+
+    it('matches a `$ref` with malformed percent-encoding as it is written', () => {
+      const definition = {
+        openapi: '3.1.0',
+        info: { title: 'Malformed percent-encoding', version: '1.0.0' },
+        paths: {
+          '/discounts': { get: respondsWith({ $ref: '#/components/schemas/100%' }) },
+          '/extra': { get: ok },
+        },
+        components: {
+          schemas: {
+            '100%': { type: 'object' },
+            Unused: { type: 'object' },
+          },
+        },
+      };
+
+      const pruned = OpenAPIPruner.init(definition as OpenAPIDocument)
+        .removePath('/extra')
+        .prune();
+
+      expect(pruned.components).toStrictEqual({ schemas: { '100%': { type: 'object' } } });
     });
   });
 });

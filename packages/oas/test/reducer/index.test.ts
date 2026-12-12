@@ -604,6 +604,63 @@ describe('OpenAPIReducer', () => {
       expect(reducedTilde.components?.pathItems).not.toHaveProperty('foo/bar');
     });
 
+    it('should retain an operation, and what it references, that is referenced through a percent-encoded pointer', async () => {
+      const definition = {
+        openapi: '3.1.0',
+        info: { title: 'Percent-encoded pointer into a path', version: '1.0.0' },
+        paths: {
+          '/pets/{id}': {
+            parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
+            get: {
+              responses: {
+                200: {
+                  description: 'OK',
+                  content: { 'application/json': { schema: { $ref: '#/components/schemas/Pet%2EV1' } } },
+                },
+              },
+            },
+            delete: { responses: { 204: { description: 'No Content' } } },
+          },
+          '/owners': {
+            get: {
+              responses: {
+                200: {
+                  description: 'OK',
+                  content: {
+                    'application/json': {
+                      schema: { $ref: '#/paths/~1pets~1%7Bid%7D/get/responses/200/content/application~1json/schema' },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        components: {
+          schemas: {
+            'Pet.V1': { type: 'object' },
+            Unused: { type: 'string' },
+          },
+        },
+      };
+
+      const reduced = OpenAPIReducer.init(definition as OpenAPIDocument)
+        .byOperation('/owners', 'get')
+        .reduce();
+
+      await expect(reduced).toBeAValidOpenAPIDefinition();
+
+      expect(reduced.paths).toStrictEqual({
+        '/pets/{id}': {
+          parameters: definition.paths['/pets/{id}'].parameters,
+          get: definition.paths['/pets/{id}'].get,
+        },
+        '/owners': definition.paths['/owners'],
+      });
+
+      expect(reduced.components).toStrictEqual({ schemas: { 'Pet.V1': { type: 'object' } } });
+    });
+
     it('should retain a referenced Path Item intact when reducing by one of its operations', async () => {
       const definition = pathItemsComponent as OAS31Document;
       const reduced = OpenAPIReducer.init(definition).byOperation('/pet/:id', 'get').reduce();

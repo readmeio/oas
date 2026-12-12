@@ -352,12 +352,33 @@ export class OpenAPITransformer {
    */
   private toRefString(value: unknown): string | null {
     if (typeof value === 'string') {
-      return value;
+      return this.normalizeRef(value);
     } else if (value && typeof value === 'object' && '$ref' in value && typeof value.$ref === 'string') {
-      return value.$ref;
+      return this.normalizeRef(value.$ref);
     }
 
     return null;
+  }
+
+  /**
+   * Percent-decode a local `$ref` pointer so that it can be compared against the keys in the
+   * definition. A `$ref` is a URI reference, so `#/paths/~1pets~1%7Bid%7D` and
+   * `#/paths/~1pets~1{id}` are the same pointer. `findRef()` decodes them in the same way.
+   *
+   * JSON Pointer escapes (`~0`, `~1`) are left in place.
+   *
+   */
+  private normalizeRef($ref: string): string {
+    if (!$ref.startsWith('#') || !$ref.includes('%')) {
+      return $ref;
+    }
+
+    try {
+      return decodeURIComponent($ref);
+    } catch {
+      // Malformed percent-encoding can only match a key as it was written.
+      return $ref;
+    }
   }
 
   /**
@@ -445,12 +466,17 @@ export class OpenAPITransformer {
    * remains as a dangling `$ref`.
    */
   private retainReferencedPathItem(pathItem: PathItemObject | undefined): void {
-    if (!isRef(pathItem) || this.$refs.has(pathItem.$ref)) {
+    if (!isRef(pathItem)) {
       return;
     }
 
-    this.$refs.add(pathItem.$ref);
-    this.accumulateUsedRefs(this.definition, this.$refs, pathItem.$ref);
+    const $ref = this.normalizeRef(pathItem.$ref);
+    if (this.$refs.has($ref)) {
+      return;
+    }
+
+    this.$refs.add($ref);
+    this.accumulateUsedRefs(this.definition, this.$refs, $ref);
   }
 
   /**
@@ -542,8 +568,9 @@ export class OpenAPITransformer {
     }
 
     if (isRef(pathItem)) {
-      this.$refs.add(pathItem.$ref);
-      this.accumulateUsedRefs(this.definition, this.$refs, pathItem.$ref);
+      const $ref = this.normalizeRef(pathItem.$ref);
+      this.$refs.add($ref);
+      this.accumulateUsedRefs(this.definition, this.$refs, $ref);
       return;
     }
 
@@ -710,8 +737,9 @@ export class OpenAPITransformer {
        * @fixme Resolve referenced Path Items so their operations can be transformed individually.
        */
       if (isRef(pathItem)) {
-        this.$refs.add(pathItem.$ref);
-        this.accumulateUsedRefs(this.definition, this.$refs, pathItem.$ref);
+        const $ref = this.normalizeRef(pathItem.$ref);
+        this.$refs.add($ref);
+        this.accumulateUsedRefs(this.definition, this.$refs, $ref);
       }
 
       // If this Path Item has no operations then it will remain in our resulting API definition,
@@ -785,8 +813,9 @@ export class OpenAPITransformer {
        * @fixme Resolve referenced Path Items so their operations can be transformed individually.
        */
       if (typeof webhook.$ref === 'string') {
-        this.$refs.add(webhook.$ref);
-        this.accumulateUsedRefs(definition, this.$refs, webhook.$ref);
+        const $ref = this.normalizeRef(webhook.$ref);
+        this.$refs.add($ref);
+        this.accumulateUsedRefs(definition, this.$refs, $ref);
       }
 
       // If this webhook has no operations then it will remain in our resulting API definition, so
