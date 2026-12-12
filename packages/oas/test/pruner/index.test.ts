@@ -25,6 +25,28 @@ function respondsWith(schema: Record<string, unknown>) {
   return { responses: { 200: { description: 'OK', content: { 'application/json': { schema } } } } };
 }
 
+function petDefinition(discriminator: Record<string, unknown>, openapi: string = '3.1.0') {
+  return {
+    openapi,
+    info: { title: 'Discriminator', version: '1.0.0' },
+    paths: {
+      '/pets': { get: respondsWith({ $ref: '#/components/schemas/Pet' }) },
+      '/admin': { get: ok },
+    },
+    components: {
+      schemas: {
+        Pet: {
+          oneOf: [{ $ref: '#/components/schemas/Cat' }],
+          discriminator: { propertyName: 'kind', ...discriminator },
+        },
+        Cat: { type: 'object' },
+        Dog: { type: 'object' },
+        Unused: { type: 'object' },
+      },
+    },
+  } as OpenAPIDocument;
+}
+
 function selfDefinition($ref: string, $self: string = 'https://example.com/apis/openapi.json') {
   return {
     openapi: '3.2.0',
@@ -442,6 +464,72 @@ describe('OpenAPIPruner', () => {
 
       expect(pruned.paths).toStrictEqual({ '/pets': { $ref: 'paths/pets.json' } });
       expect(pruned.webhooks).toStrictEqual({ newPet: { $ref: 'https://example.com/webhooks/new-pet.json' } });
+    });
+  });
+
+  describe('schemas that a discriminator names', () => {
+    it.each([
+      ['a schema name', 'Dog'],
+      ['a URI reference', '#/components/schemas/Dog'],
+    ])('retains a schema that `mapping` identifies by %s', async (_, dog) => {
+      const pruned = OpenAPIPruner.init(petDefinition({ mapping: { dog } }))
+        .removePath('/admin')
+        .prune();
+
+      await expect(pruned).toBeAValidOpenAPIDefinition();
+      expect(Object.keys(pruned.components?.schemas || {})).toStrictEqual(['Pet', 'Cat', 'Dog']);
+    });
+
+    it.each([
+      ['a schema name', 'Dog'],
+      ['a URI reference', '#/components/schemas/Dog'],
+    ])('retains a schema that an OpenAPI 3.2 `defaultMapping` identifies by %s', async (_, defaultMapping) => {
+      const pruned = OpenAPIPruner.init(petDefinition({ defaultMapping }, '3.2.0')).removePath('/admin').prune();
+
+      await expect(pruned).toBeAValidOpenAPIDefinition();
+      expect(Object.keys(pruned.components?.schemas || {})).toStrictEqual(['Pet', 'Cat', 'Dog']);
+    });
+
+    it('retains a schema that is only named by a discriminator within an operation', () => {
+      const definition = petDefinition({});
+      definition.paths!['/pets'] = {
+        get: respondsWith({
+          oneOf: [{ $ref: '#/components/schemas/Cat' }],
+          discriminator: { propertyName: 'kind', mapping: { dog: 'Dog' } },
+        }),
+      };
+
+      const pruned = OpenAPIPruner.init(definition).removePath('/admin').prune();
+
+      expect(Object.keys(pruned.components?.schemas || {})).toStrictEqual(['Cat', 'Dog']);
+    });
+
+    it('removes the schemas that a discriminator names once the discriminator itself is removed', () => {
+      const pruned = OpenAPIPruner.init(petDefinition({ mapping: { dog: 'Dog' }, defaultMapping: 'Dog' }, '3.2.0'))
+        .removePath('/pets')
+        .prune();
+
+      expect(pruned).not.toHaveProperty('components');
+    });
+
+    it('ignores `defaultMapping` on a definition that is not OpenAPI 3.2', () => {
+      const pruned = OpenAPIPruner.init(petDefinition({ defaultMapping: 'Dog' }))
+        .removePath('/admin')
+        .prune();
+
+      expect(Object.keys(pruned.components?.schemas || {})).toStrictEqual(['Pet', 'Cat']);
+    });
+
+    it('does not treat a `discriminator` key without a `propertyName` as a discriminator', () => {
+      const definition = petDefinition({});
+      definition.components!.schemas!.Pet = {
+        type: 'object',
+        example: { discriminator: { mapping: { dog: 'Dog' } } },
+      };
+
+      const pruned = OpenAPIPruner.init(definition).removePath('/admin').prune();
+
+      expect(Object.keys(pruned.components?.schemas || {})).toStrictEqual(['Pet']);
     });
   });
 

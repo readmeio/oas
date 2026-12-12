@@ -1451,6 +1451,51 @@ describe('OpenAPIReducer', () => {
     });
   });
 
+  describe('OpenAPI 3.2 references that are not a local `$ref`', () => {
+    const ok = { responses: { 200: { description: 'OK' } } };
+
+    it('should retain the schemas that a discriminator names and a component referenced through `$self`', () => {
+      const definition = {
+        openapi: '3.2.0',
+        $self: 'https://example.com/apis/openapi.json',
+        info: { title: 'Discriminator and `$self`', version: '1.0.0' },
+        paths: {
+          '/pets': {
+            get: {
+              responses: {
+                200: {
+                  description: 'OK',
+                  content: {
+                    'application/json': {
+                      schema: { $ref: 'https://example.com/apis/openapi.json#/components/schemas/Pet' },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          '/admin': { get: ok },
+        },
+        components: {
+          schemas: {
+            Pet: {
+              oneOf: [{ $ref: '#/components/schemas/Cat' }],
+              discriminator: { propertyName: 'kind', mapping: { dog: 'Dog' }, defaultMapping: 'OtherPet' },
+            },
+            Cat: { type: 'object' },
+            Dog: { type: 'object' },
+            OtherPet: { type: 'object' },
+            Unused: { type: 'object' },
+          },
+        },
+      } as OpenAPIDocument;
+
+      const reduced = OpenAPIReducer.init(definition).byPath('/pets').reduce();
+
+      expect(Object.keys(reduced.components?.schemas || {})).toStrictEqual(['Pet', 'Cat', 'Dog', 'OtherPet']);
+    });
+  });
+
   describe('quirks', () => {
     it('should preserved deeply nested `example` refs', async () => {
       const reduced = OpenAPIReducer.init(reduceQuirks as OpenAPIDocument)

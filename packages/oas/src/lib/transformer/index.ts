@@ -319,19 +319,11 @@ export class OpenAPITransformer {
       return;
     }
 
-    const referencedValues = this.queryForRefPointers($refSchema).map(({ value }) => value);
+    const referencedValues = this.findRefs($refSchema);
     // allOf children point back to their parent, so ordinary forward $ref traversal misses them.
     referencedValues.push(...(this.discriminatorChildrenByParentRef.get($ref) ?? []));
 
-    referencedValues.forEach(currRef => {
-      // Because it's possible to have a schema property named `$ref` that is not a `$ref` pointer,
-      // which our JSONPath query would pick up as a false positive, we want to exclude that from
-      // `$ref` matching as it's not a reference pointer.
-      const foundRef = this.toRefString(currRef);
-      if (!foundRef) {
-        return;
-      }
-
+    referencedValues.forEach(foundRef => {
       // If we've already processed this `$ref` then don't send us into an infinite loop of processing
       // circular references.
       if ($refs.has(foundRef)) {
@@ -408,6 +400,83 @@ export class OpenAPITransformer {
     } catch {
       return null;
     }
+  }
+
+  /**
+   * Find every reference that a part of the definition makes into the definition: its `$ref`
+   * pointers, and the schemas that its discriminators name.
+   *
+   * @param value Part of the definition to look for references within.
+   */
+  private findRefs(value: unknown): string[] {
+    const $refs: string[] = [];
+    this.queryForRefPointers(value).forEach(({ value: ref }) => {
+      // Because it's possible to have a schema property named `$ref` that is not a `$ref` pointer,
+      // which our JSONPath query would pick up as a false positive, we want to exclude that from
+      // `$ref` matching as it's not a reference pointer.
+      const refStr = this.toRefString(ref);
+      if (refStr) {
+        $refs.push(refStr);
+      }
+    });
+
+    return this.findDiscriminatorRefs(value, $refs);
+  }
+
+  /**
+   * Find the schemas that discriminators name in `mapping` and, in OpenAPI 3.2, `defaultMapping`.
+   * These are schema names or URI references rather than `$ref` pointers, so a schema that is
+   * only named there is otherwise seen as unused.
+   *
+   * @see {@link https://spec.openapis.org/oas/v3.2.0.html#discriminator-object}
+   * @param value Part of the definition to look for discriminators within.
+   * @param $refs Collection to add the `$ref` pointers of the named schemas to.
+   */
+  private findDiscriminatorRefs(value: unknown, $refs: string[] = []): string[] {
+    if (!value || typeof value !== 'object') {
+      return $refs;
+    }
+
+    Object.entries(value).forEach(([key, child]) => {
+      // `propertyName` is required, so it tells a Discriminator Object apart from anything else
+      // that is under a `discriminator` key, like a schema property of that name.
+      if (key === 'discriminator' && typeof child?.propertyName === 'string') {
+        const targets: unknown[] =
+          child.mapping && typeof child.mapping === 'object' ? Object.values(child.mapping) : [];
+        if (isOpenAPI32(this.definition)) {
+          targets.push(child.defaultMapping);
+        }
+
+        targets.forEach(target => {
+          const $ref = this.toSchemaRef(target);
+          if ($ref) {
+            $refs.push($ref);
+          }
+        });
+      }
+
+      this.findDiscriminatorRefs(child, $refs);
+    });
+
+    return $refs;
+  }
+
+  /**
+   * Resolve a schema that a discriminator names to a `$ref` pointer. A value that is the name of
+   * a component schema is that schema, and anything else is a URI reference.
+   */
+  private toSchemaRef(target: unknown): string | null {
+    if (typeof target !== 'string') {
+      return null;
+    }
+
+    const schemas = this.definition.components?.schemas;
+    if (schemas && Object.hasOwn(schemas, target)) {
+      return `#/components/schemas/${encodePointer(target)}`;
+    }
+
+    const $ref = this.normalizeRef(target);
+    return $ref.startsWith('#/') ? $ref : null;
   }
 
   /**
@@ -608,12 +677,7 @@ export class OpenAPITransformer {
         return;
       }
 
-      this.queryForRefPointers(value).forEach(({ value: ref }) => {
-        const refStr = this.toRefString(ref);
-        if (!refStr) {
-          return;
-        }
-
+      this.findRefs(value).forEach(refStr => {
         this.$refs.add(refStr);
         this.accumulateUsedRefs(this.definition, this.$refs, refStr);
       });
@@ -725,12 +789,7 @@ export class OpenAPITransformer {
       return;
     }
 
-    this.queryForRefPointers(parameters).forEach(({ value: ref }) => {
-      const refStr = this.toRefString(ref);
-      if (!refStr) {
-        return;
-      }
-
+    this.findRefs(parameters).forEach(refStr => {
       this.$refs.add(refStr);
       this.accumulateUsedRefs(this.definition, this.$refs, refStr);
     });
@@ -794,12 +853,7 @@ export class OpenAPITransformer {
         // are only retained when at least one operation on this path passes all filters.
         this.accumulateParameterRefs(pathItem?.parameters);
 
-        this.queryForRefPointers(operation).forEach(({ value: ref }) => {
-          const refStr = this.toRefString(ref);
-          if (!refStr) {
-            return;
-          }
-
+        this.findRefs(operation).forEach(refStr => {
           this.$refs.add(refStr);
 
           // Re-run through any `$ref` pointers that we found within this operation and search for
@@ -870,12 +924,7 @@ export class OpenAPITransformer {
         // are only retained when at least one operation on this webhook passes all filters.
         this.accumulateParameterRefs(webhook.parameters);
 
-        this.queryForRefPointers(operation).forEach(({ value: ref }) => {
-          const refStr = this.toRefString(ref);
-          if (!refStr) {
-            return;
-          }
-
+        this.findRefs(operation).forEach(refStr => {
           this.$refs.add(refStr);
           this.accumulateUsedRefs(definition, this.$refs, refStr);
         });
