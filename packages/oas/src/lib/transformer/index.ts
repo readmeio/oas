@@ -228,6 +228,7 @@ export class OpenAPITransformer {
      */
     this.transformPaths();
     this.transformWebhooks();
+    this.removeEmptiedPathsAndWebhooks();
 
     // Require at least one path or one webhook in the result.
     const definition = this.definition;
@@ -1067,10 +1068,6 @@ export class OpenAPITransformer {
           'All paths in the API definition were removed. Did you supply the right path name to reduce by?',
         );
       }
-
-      if (webhooks && Object.keys(webhooks).length) {
-        delete this.definition.paths;
-      }
     }
   }
 
@@ -1151,8 +1148,25 @@ export class OpenAPITransformer {
         delete definition.webhooks?.[webhookName];
       }
     });
+  }
 
-    if (!Object.keys(definition.webhooks).length) {
+  /**
+   * Remove a `paths` or `webhooks` object that has nothing left in it, as long as the other one
+   * is still there. An OpenAPI 3.1 or 3.2 definition has to have `paths`, `webhooks`, or
+   * `components`, and whether any components remain isn't known yet, so one of the two is always
+   * retained even when it is empty.
+   */
+  private removeEmptiedPathsAndWebhooks(): void {
+    const definition = this.definition;
+    if (!hasWebhooks(definition)) {
+      return;
+    }
+
+    if (Object.keys(definition.webhooks).length) {
+      if (!Object.keys(definition.paths || {}).length) {
+        delete definition.paths;
+      }
+    } else if ('paths' in definition) {
       delete (definition as { webhooks?: unknown }).webhooks;
     }
   }

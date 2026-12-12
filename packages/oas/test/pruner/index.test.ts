@@ -161,7 +161,7 @@ describe('OpenAPIPruner', () => {
       .removeTag('WEBHOOKS')
       .prune();
 
-    expect(webhookPruned).not.toHaveProperty('webhooks');
+    expect(webhookPruned.webhooks).toStrictEqual({});
     expect(webhookPruned).not.toHaveProperty('components');
 
     const combinedPruned = OpenAPIPruner.init(pruner as OpenAPIDocument)
@@ -236,7 +236,7 @@ describe('OpenAPIPruner', () => {
 
     const webhookPruned = OpenAPIPruner.init(definition).removeWebhook('newPet').prune();
 
-    expect(webhookPruned).not.toHaveProperty('webhooks');
+    expect(webhookPruned.webhooks).toStrictEqual({});
     expect(webhookPruned).not.toHaveProperty('components');
   });
 
@@ -350,7 +350,7 @@ describe('OpenAPIPruner', () => {
       .removeWebhook('newPet', 'post')
       .prune();
 
-    expect(webhookPruned).not.toHaveProperty('webhooks');
+    expect(webhookPruned.webhooks).toStrictEqual({});
   });
 
   it('refuses to remove an operation referenced by a surviving operation', () => {
@@ -439,8 +439,22 @@ describe('OpenAPIPruner', () => {
 
     const webhookPruned = OpenAPIPruner.init(definition).removeWebhook('newPet').prune();
 
-    expect(webhookPruned).not.toHaveProperty('webhooks');
+    expect(webhookPruned.webhooks).toStrictEqual({});
     expect(webhookPruned).not.toHaveProperty('components');
+  });
+
+  it('returns an empty paths object when every path and webhook is removed', () => {
+    const definition = {
+      openapi: '3.1.0',
+      info: { title: 'Paths and webhooks', version: '1.0.0' },
+      paths: { '/pets': { get: ok } },
+      webhooks: { newPet: { post: ok } },
+    } as OpenAPIDocument;
+
+    const pruned = OpenAPIPruner.init(definition).removePath('/pets').removeWebhook('newPet').prune();
+
+    expect(pruned.paths).toStrictEqual({});
+    expect(pruned).not.toHaveProperty('webhooks');
   });
 
   describe('`$ref`s that do not point into the definition', () => {
