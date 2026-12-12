@@ -19,6 +19,12 @@ import securityRootLevel from '../__datasets__/security-root-level.json' with { 
 // oxlint-disable-next-line vitest/require-hook
 expect.extend({ toBeAValidOpenAPIDefinition });
 
+const ok = { responses: { 200: { description: 'OK' } } };
+
+function respondsWith(schema: Record<string, unknown>) {
+  return { responses: { 200: { description: 'OK', content: { 'application/json': { schema } } } } };
+}
+
 describe('OpenAPIPruner', () => {
   it('removes paths and operations together with dependencies that are no longer reachable', async () => {
     const definition = pruner as OpenAPIDocument;
@@ -374,6 +380,49 @@ describe('OpenAPIPruner', () => {
 
     expect(webhookPruned).not.toHaveProperty('webhooks');
     expect(webhookPruned).not.toHaveProperty('components');
+  });
+
+  describe('`$ref`s that do not point into the definition', () => {
+    it.each([
+      ['another document', 'https://example.com/schemas/pet.json'],
+      ['a relative file', 'schemas/pet.json#/Pet'],
+      ['a `$anchor`', '#pet'],
+    ])('leaves a `$ref` to %s as it is', (_, $ref) => {
+      const pets = { get: respondsWith({ $ref }) };
+      const definition = {
+        openapi: '3.1.0',
+        info: { title: 'External `$ref`', version: '1.0.0' },
+        paths: {
+          '/pets': pets,
+          '/admin': { get: respondsWith({ $ref: '#/components/schemas/Admin' }) },
+        },
+        components: { schemas: { Admin: { type: 'object' } } },
+      } as OpenAPIDocument;
+
+      const pruned = OpenAPIPruner.init(definition).removePath('/admin').prune();
+
+      expect(pruned.paths).toStrictEqual({ '/pets': pets });
+      expect(pruned).not.toHaveProperty('components');
+    });
+
+    it('leaves a Path Item that is a `$ref` to another document as it is', () => {
+      const definition = {
+        openapi: '3.1.0',
+        info: { title: 'External Path Item `$ref`', version: '1.0.0' },
+        paths: {
+          '/pets': { $ref: 'paths/pets.json' },
+          '/admin': { get: ok },
+        },
+        webhooks: {
+          newPet: { $ref: 'https://example.com/webhooks/new-pet.json' },
+        },
+      } as OpenAPIDocument;
+
+      const pruned = OpenAPIPruner.init(definition).removePath('/admin').prune();
+
+      expect(pruned.paths).toStrictEqual({ '/pets': { $ref: 'paths/pets.json' } });
+      expect(pruned.webhooks).toStrictEqual({ newPet: { $ref: 'https://example.com/webhooks/new-pet.json' } });
+    });
   });
 
   it('removes an OpenAPI 3.2 `query` operation without dropping sibling methods', () => {

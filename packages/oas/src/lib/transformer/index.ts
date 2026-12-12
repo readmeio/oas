@@ -301,8 +301,10 @@ export class OpenAPITransformer {
     this.recordPathRef($ref);
     this.recordWebhookRef($ref);
 
+    // Only a JSON Pointer can be looked up here. A `$ref` to another document, or to a `$anchor`
+    // (`#pet`), has nothing in this definition for us to retain.
     let $refSchema: unknown;
-    if (typeof $ref === 'string') $refSchema = jsonPointer.get(schema, $ref.substring(1));
+    if ($ref === '#' || $ref.startsWith('#/')) $refSchema = jsonPointer.get(schema, $ref.substring(1));
     if ($refSchema === undefined) {
       // If the schema we have wasn't fully dereferenced or bundled for whatever reason and this
       // `$ref` that we have doesn't exist here we shouldn't try to search for more `$ref` pointers

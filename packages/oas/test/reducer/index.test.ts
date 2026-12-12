@@ -1463,5 +1463,29 @@ describe('OpenAPIReducer', () => {
       expect(reduced.components?.examples).toHaveProperty('event-min');
       expect(reduced.components?.examples).toHaveProperty('event-all');
     });
+
+    it.each([
+      ['another document', 'https://example.com/schemas/pet.json'],
+      ['a relative file', 'schemas/pet.json#/Pet'],
+      ['a `$anchor`', '#pet'],
+    ])('should leave a `$ref` to %s as it is', (_, $ref) => {
+      const pets = {
+        get: { responses: { 200: { description: 'OK', content: { 'application/json': { schema: { $ref } } } } } },
+      };
+      const definition = {
+        openapi: '3.1.0',
+        info: { title: 'External `$ref`', version: '1.0.0' },
+        paths: {
+          '/pets': pets,
+          '/admin': { get: { responses: { 200: { $ref: '#/components/responses/Admin' } } } },
+        },
+        components: { responses: { Admin: { description: 'OK' } } },
+      } as OpenAPIDocument;
+
+      const reduced = OpenAPIReducer.init(definition).byPath('/pets').reduce();
+
+      expect(reduced.paths).toStrictEqual({ '/pets': pets });
+      expect(reduced).not.toHaveProperty('components');
+    });
   });
 });
