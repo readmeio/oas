@@ -238,6 +238,7 @@ export class OpenAPITransformer {
     }
 
     this.retainReferencedPathItemOperations();
+    this.retainSecuritySchemeRefs();
 
     // Remove any unused components.
     if ('components' in this.definition) {
@@ -525,6 +526,19 @@ export class OpenAPITransformer {
     Array.from(this.$refs).forEach($ref => {
       if (/^#\/components\/pathItems\/[^/]+$/.test($ref)) {
         retain($ref);
+      }
+    });
+  }
+
+  /**
+   * Retain what the retained security schemes reference, as a Security Scheme component can be a
+   * `$ref` to another one. A scheme is retained by the name that a security requirement gives it,
+   * and for some operations that happens after every other `$ref` has been followed.
+   */
+  private retainSecuritySchemeRefs(): void {
+    Array.from(this.$refs).forEach($ref => {
+      if ($ref.startsWith('#/components/securitySchemes/')) {
+        this.accumulateUsedRefs(this.definition, this.$refs, $ref);
       }
     });
   }

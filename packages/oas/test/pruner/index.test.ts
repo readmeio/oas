@@ -309,6 +309,25 @@ describe('OpenAPIPruner', () => {
       expect(pruned.tags).toStrictEqual([{ name: 'pets' }, { name: 'admin' }]);
     });
 
+    it('retains the security scheme that a retained security scheme is a `$ref` to', async () => {
+      const definition = definitionOf({ paths: { '/pets': pets }, pathItems: { pets: { get: getPet } } });
+      definition.components!.securitySchemes = {
+        petAuth: { $ref: '#/components/securitySchemes/sharedAuth' },
+        sharedAuth: { $ref: '#/components/securitySchemes/bearerAuth' },
+        bearerAuth: petAuth,
+        unused: petAuth,
+      };
+
+      const pruned = OpenAPIPruner.init(definition).removePath('/admin').prune();
+
+      await expect(pruned).toBeAValidOpenAPIDefinition();
+      expect(Object.keys(pruned.components?.securitySchemes || {})).toStrictEqual([
+        'petAuth',
+        'sharedAuth',
+        'bearerAuth',
+      ]);
+    });
+
     it('removes them together with the path that `$ref`s the Path Item', () => {
       const definition = definitionOf({ paths: { '/pets': pets }, pathItems: { pets: { get: getPet } } });
 
