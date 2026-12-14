@@ -785,16 +785,29 @@ export class OpenAPITransformer {
     const knownRefs = new Set(this.$refs);
     const visited = new Set<object>();
 
-    const pathItems: unknown[] = Object.values(definition.paths || {});
-    if (hasWebhooks(definition)) {
-      pathItems.push(...Object.values(definition.webhooks));
-    }
+    // The operations that remain are the ones on the paths and webhooks that remain, and on the
+    // Path Items that those are a `$ref` to.
+    const walked = new Set<object>();
+    const walk = (pathItem: unknown): void => {
+      if (!pathItem || typeof pathItem !== 'object' || walked.has(pathItem)) {
+        return;
+      }
 
-    pathItems.forEach(pathItem => {
+      walked.add(pathItem);
+
       listPathItemOperations(pathItem as PathItemObject, definition).forEach(({ operation }) => {
         this.retainCallbacks(operation.callbacks, visited);
       });
-    });
+
+      if (isRef(pathItem)) {
+        walk(this.resolveLocalRef(pathItem));
+      }
+    };
+
+    Object.values(definition.paths || {}).forEach(walk);
+    if (hasWebhooks(definition)) {
+      Object.values(definition.webhooks).forEach(walk);
+    }
 
     Object.entries(definition.components?.callbacks || {}).forEach(([name, callback]) => {
       // The same check that component cleanup uses to decide if a component remains.

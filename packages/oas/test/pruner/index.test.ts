@@ -399,6 +399,26 @@ describe('OpenAPIPruner', () => {
         },
       ],
       [
+        'is on an operation that is behind a Path Item `$ref`',
+        {
+          paths: { '/pets': { $ref: '#/components/pathItems/pets' } },
+          components: { callbacks: { created: { [url]: { post: notify } } }, pathItems: { pets: createPet } },
+        },
+      ],
+      [
+        'is on an operation that is behind Path Items that `$ref` each other',
+        {
+          webhooks: { newPet: { $ref: '#/components/pathItems/pets' } },
+          components: {
+            callbacks: { created: { [url]: { post: notify } } },
+            pathItems: {
+              pets: { $ref: '#/components/pathItems/shared' },
+              shared: { $ref: '#/components/pathItems/pets', ...createPet },
+            },
+          },
+        },
+      ],
+      [
         'is within another callback',
         {
           paths: { '/pets': createPet },
