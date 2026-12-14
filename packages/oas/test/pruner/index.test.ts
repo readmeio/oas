@@ -229,6 +229,105 @@ describe('OpenAPIPruner', () => {
     expect(pruned.components?.pathItems?.petCollection).toStrictEqual(definition.components?.pathItems?.petCollection);
   });
 
+  describe('security schemes and tags that are used behind a Path Item `$ref`', () => {
+    const ok = { responses: { 200: { description: 'OK' } } };
+    const petAuth = { type: 'http', scheme: 'bearer' };
+    const getPet = { tags: ['pets'], security: [{ petAuth: [] }], ...ok };
+    const pets = { $ref: '#/components/pathItems/pets' };
+
+    function definitionOf({ pathItems, paths, ...rest }: Record<string, object>, openapi: string = '3.1.0') {
+      return {
+        openapi,
+        info: { title: 'Path Item `$ref`', version: '1.0.0' },
+        tags: [{ name: 'pets' }, { name: 'admin' }, { name: 'unused' }],
+        paths: { ...paths, '/admin': { get: { tags: ['admin'], ...ok } } },
+        ...rest,
+        components: {
+          ...(pathItems && { pathItems }),
+          securitySchemes: { petAuth, unused: petAuth },
+        },
+      } as OpenAPIDocument;
+    }
+
+    it.each<[string, Record<string, object>]>([
+      ['a Path Item component', { paths: { '/pets': pets }, pathItems: { pets: { get: getPet } } }],
+      [
+        'a Path Item component that is a `$ref` to another',
+        {
+          paths: { '/pets': pets },
+          pathItems: { pets: { $ref: '#/components/pathItems/shared' }, shared: { get: getPet } },
+        },
+      ],
+      [
+        'Path Item components that `$ref` each other',
+        {
+          paths: { '/pets': pets },
+          pathItems: { pets: { $ref: '#/components/pathItems/shared', get: getPet }, shared: pets },
+        },
+      ],
+      [
+        'a Path Item that is not a component',
+        { paths: { '/pets': { $ref: '#/x-path-items/pets' } }, 'x-path-items': { pets: { get: getPet } } },
+      ],
+      ['another path', { paths: { '/pets': { $ref: '#/paths/~1shared' }, '/shared': { get: getPet } } }],
+      ['a Path Item component, from a webhook', { webhooks: { newPet: pets }, pathItems: { pets: { post: getPet } } }],
+      [
+        'a Path Item component, from a callback',
+        {
+          paths: { '/pets': { post: { ...ok, callbacks: { created: { '{$request.body#/url}': pets } } } } },
+          pathItems: { pets: { post: getPet } },
+        },
+      ],
+    ])('retains them when the `$ref` is to %s', (_, definition) => {
+      const pruned = OpenAPIPruner.init(definitionOf(definition)).removePath('/admin').prune();
+
+      expect(pruned.components?.securitySchemes).toStrictEqual({ petAuth });
+      expect(pruned.tags).toStrictEqual([{ name: 'pets' }]);
+    });
+
+    it('retains them for an OpenAPI 3.2 `additionalOperations` entry', async () => {
+      const definition = definitionOf(
+        { paths: { '/pets': pets }, pathItems: { pets: { additionalOperations: { COPY: getPet } } } },
+        '3.2.0',
+      );
+
+      const pruned = OpenAPIPruner.init(definition).removePath('/admin').prune();
+
+      await expect(pruned).toBeAValidOpenAPIDefinition();
+      expect(pruned.components?.securitySchemes).toStrictEqual({ petAuth });
+      expect(pruned.tags).toStrictEqual([{ name: 'pets' }]);
+    });
+
+    it('retains a tag that is removed when an operation behind a `$ref` still has it', async () => {
+      const definition = definitionOf({ paths: { '/pets': pets }, pathItems: { pets: { get: getPet } } });
+
+      const pruned = OpenAPIPruner.init(definition).removeTag('pets').prune();
+
+      await expect(pruned).toBeAValidOpenAPIDefinition();
+      expect(pruned.paths?.['/pets']).toStrictEqual(pets);
+      expect(pruned.components).toStrictEqual({ pathItems: { pets: { get: getPet } }, securitySchemes: { petAuth } });
+      expect(pruned.tags).toStrictEqual([{ name: 'pets' }, { name: 'admin' }]);
+    });
+
+    it('removes them together with the path that `$ref`s the Path Item', () => {
+      const definition = definitionOf({ paths: { '/pets': pets }, pathItems: { pets: { get: getPet } } });
+
+      const pruned = OpenAPIPruner.init(definition).removePath('/pets').prune();
+
+      expect(pruned).not.toHaveProperty('components');
+      expect(pruned.tags).toStrictEqual([{ name: 'admin' }]);
+    });
+
+    it('does not retain them for a Path Item component that nothing references', () => {
+      const definition = definitionOf({ paths: { '/pets': { get: ok } }, pathItems: { pets: { get: getPet } } });
+
+      const pruned = OpenAPIPruner.init(definition).removePath('/admin').prune();
+
+      expect(pruned).not.toHaveProperty('components');
+      expect(pruned).not.toHaveProperty('tags');
+    });
+  });
+
   it('retains a referenced Path Item unless its entire path is removed', async () => {
     const definition = pathItemsComponent as OAS31Document;
     const pruned = OpenAPIPruner.init(definition).removeOperation('/pet/:id', 'get').prune();
@@ -241,6 +340,7 @@ describe('OpenAPIPruner', () => {
 
     expect(pruned.paths?.['/pet/:id']).toStrictEqual(definition.paths?.['/pet/:id']);
     expect(pruned.components?.pathItems?.singlePet).toStrictEqual(definition.components?.pathItems?.singlePet);
+    expect(pruned.components?.securitySchemes).toStrictEqual(definition.components?.securitySchemes);
 
     const pathPruned = OpenAPIPruner.init(definition).removePath('/pet/:id').prune();
 
