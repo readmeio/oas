@@ -1537,6 +1537,31 @@ describe('OpenAPIReducer', () => {
       expect(reduced.components).toStrictEqual({ schemas: { NewPet: { type: 'object' } } });
     });
 
+    it('should retain the security scheme that a referenced operation requires through a `$ref`', async () => {
+      const bearerAuth = { type: 'http', scheme: 'bearer' };
+      const definition = {
+        openapi: '3.1.0',
+        info: { title: 'Security scheme that is a `$ref`', version: '1.0.0' },
+        paths: {
+          '/cats': { get: respondsWith({ $ref: `#/paths/~1pets${petResponse}` }) },
+          '/pets': { post: { security: [{ petAuth: [] }], ...respondsWith({ type: 'object' }) } },
+        },
+        components: {
+          securitySchemes: {
+            petAuth: { $ref: '#/components/securitySchemes/bearerAuth' },
+            bearerAuth,
+            unused: bearerAuth,
+          },
+        },
+      } as OpenAPIDocument;
+
+      const reduced = OpenAPIReducer.init(definition).byPath('/cats').reduce();
+
+      await expect(reduced).toBeAValidOpenAPIDefinition();
+
+      expect(Object.keys(reduced.components?.securitySchemes || {})).toStrictEqual(['petAuth', 'bearerAuth']);
+    });
+
     it('should retain what every operation uses when their whole Path Item is referenced', async () => {
       const definition = {
         openapi: '3.1.0',
@@ -1620,31 +1645,6 @@ describe('OpenAPIReducer', () => {
         additionalOperations: { COPY: acceptsAndRespondsWith('CopiedPet') },
       });
       expect(reduced.components).toStrictEqual({ schemas: { CopiedPet: { type: 'object' } } });
-    });
-
-    it('should retain the security scheme that a referenced operation requires through a `$ref`', async () => {
-      const bearerAuth = { type: 'http', scheme: 'bearer' };
-      const definition = {
-        openapi: '3.1.0',
-        info: { title: 'Security scheme that is a `$ref`', version: '1.0.0' },
-        paths: {
-          '/cats': { get: respondsWith({ $ref: `#/paths/~1pets${petResponse}` }) },
-          '/pets': { post: { security: [{ petAuth: [] }], ...respondsWith({ type: 'object' }) } },
-        },
-        components: {
-          securitySchemes: {
-            petAuth: { $ref: '#/components/securitySchemes/bearerAuth' },
-            bearerAuth,
-            unused: bearerAuth,
-          },
-        },
-      } as OpenAPIDocument;
-
-      const reduced = OpenAPIReducer.init(definition).byPath('/cats').reduce();
-
-      await expect(reduced).toBeAValidOpenAPIDefinition();
-
-      expect(Object.keys(reduced.components?.securitySchemes || {})).toStrictEqual(['petAuth', 'bearerAuth']);
     });
 
     it('should handle operations that reference each other', async () => {
