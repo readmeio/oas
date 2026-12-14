@@ -911,12 +911,7 @@ export class OpenAPITransformer {
 
       this.accumulateParameterRefs(pathItem.parameters);
 
-      this.queryForRefPointers(operation).forEach(({ value: ref }) => {
-        const refStr = this.toRefString(ref);
-        if (!refStr) {
-          return;
-        }
-
+      this.findRefs(operation).forEach(refStr => {
         this.$refs.add(refStr);
         this.accumulateUsedRefs(this.definition, this.$refs, refStr);
       });

@@ -1582,6 +1582,40 @@ describe('OpenAPIReducer', () => {
       expect(reduced.components).toStrictEqual({ schemas: { CopiedPet: { type: 'object' } } });
     });
 
+    it('should retain the schemas that a discriminator names within a referenced operation', async () => {
+      const definition = {
+        openapi: '3.1.0',
+        info: { title: 'Discriminator in a referenced operation', version: '1.0.0' },
+        paths: {
+          '/cats': { get: respondsWith({ $ref: `#/paths/~1pets${petResponse}` }) },
+          '/pets': {
+            post: {
+              requestBody: {
+                content: {
+                  'application/json': {
+                    schema: {
+                      oneOf: [{ $ref: '#/components/schemas/Cat' }],
+                      discriminator: { propertyName: 'kind', mapping: { dog: 'Dog' } },
+                    },
+                  },
+                },
+              },
+              ...respondsWith({ type: 'object' }),
+            },
+          },
+        },
+        components: {
+          schemas: { Cat: { type: 'object' }, Dog: { type: 'object' }, Unused: { type: 'object' } },
+        },
+      } as OpenAPIDocument;
+
+      const reduced = OpenAPIReducer.init(definition).byPath('/cats').reduce();
+
+      await expect(reduced).toBeAValidOpenAPIDefinition();
+
+      expect(Object.keys(reduced.components?.schemas || {})).toStrictEqual(['Cat', 'Dog']);
+    });
+
     it('should handle operations that reference each other', async () => {
       const definition = {
         openapi: '3.1.0',
