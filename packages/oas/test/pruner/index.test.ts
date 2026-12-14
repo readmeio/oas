@@ -419,6 +419,19 @@ describe('OpenAPIPruner', () => {
         },
       ],
       [
+        'is on an operation of a Path Item component that is only referenced in part',
+        {
+          paths: {
+            '/pets': { get: { responses: { 200: { $ref: '#/components/pathItems/pets/get/responses/200' } } } },
+          },
+          components: {
+            pathItems: {
+              pets: { get: ok, post: { ...ok, callbacks: { created: { [url]: { post: notify } } } } },
+            },
+          },
+        },
+      ],
+      [
         'is within another callback',
         {
           paths: { '/pets': createPet },

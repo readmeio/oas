@@ -785,8 +785,14 @@ export class OpenAPITransformer {
     const knownRefs = new Set(this.$refs);
     const visited = new Set<object>();
 
-    // The operations that remain are the ones on the paths and webhooks that remain, and on the
-    // Path Items that those are a `$ref` to.
+    // The same check that component cleanup uses to decide if a component remains.
+    const remains = (componentType: string, name: string): boolean => {
+      const pointer = `#/components/${componentType}/${encodePointer(name)}`;
+      return knownRefs.has(pointer) || Array.from(knownRefs).some($ref => $ref.startsWith(`${pointer}/`));
+    };
+
+    // The operations that remain are the ones on the paths and webhooks that remain, on the Path
+    // Items that those are a `$ref` to, and on the Path Item components that remain.
     const walked = new Set<object>();
     const walk = (pathItem: unknown): void => {
       if (!pathItem || typeof pathItem !== 'object' || walked.has(pathItem)) {
@@ -809,10 +815,17 @@ export class OpenAPITransformer {
       Object.values(definition.webhooks).forEach(walk);
     }
 
-    Object.entries(definition.components?.callbacks || {}).forEach(([name, callback]) => {
-      // The same check that component cleanup uses to decide if a component remains.
-      const pointer = `#/components/callbacks/${encodePointer(name)}`;
-      if (knownRefs.has(pointer) || Array.from(knownRefs).some($ref => $ref.startsWith(`${pointer}/`))) {
+    const components: { callbacks?: Record<string, unknown>; pathItems?: Record<string, unknown> } =
+      definition.components || {};
+
+    Object.entries(components.pathItems || {}).forEach(([name, pathItem]) => {
+      if (remains('pathItems', name)) {
+        walk(pathItem);
+      }
+    });
+
+    Object.entries(components.callbacks || {}).forEach(([name, callback]) => {
+      if (remains('callbacks', name)) {
         this.retainCallback(callback, visited);
       }
     });
