@@ -224,6 +224,8 @@ export class OpenAPITransformer {
     this.transformPaths();
     this.transformWebhooks();
 
+    this.retainCallbackOperations();
+
     // Require at least one path or one webhook in the result.
     const definition = this.definition;
     const hasPaths = Boolean(definition.paths && Object.keys(definition.paths).length);
@@ -770,6 +772,122 @@ export class OpenAPITransformer {
 
       this.retainSecurityRequirements(operation.security);
     });
+  }
+
+  /**
+   * Retain the tags and security schemes that are used by the operations within the callbacks that
+   * remain in the transformed definition. A callback is never transformed. It remains with the
+   * operation or the component that it belongs to, and the `$ref`s within it are followed with
+   * theirs, but an operation uses its tags and security schemes by name.
+   */
+  private retainCallbackOperations(): void {
+    const definition = this.definition;
+    const knownRefs = new Set(this.$refs);
+    const visited = new Set<object>();
+
+    const pathItems: unknown[] = Object.values(definition.paths || {});
+    if (hasWebhooks(definition)) {
+      pathItems.push(...Object.values(definition.webhooks));
+    }
+
+    pathItems.forEach(pathItem => {
+      listPathItemOperations(pathItem as PathItemObject, definition).forEach(({ operation }) => {
+        this.retainCallbacks(operation.callbacks, visited);
+      });
+    });
+
+    Object.entries(definition.components?.callbacks || {}).forEach(([name, callback]) => {
+      // The same check that component cleanup uses to decide if a component remains.
+      const pointer = `#/components/callbacks/${encodePointer(name)}`;
+      if (knownRefs.has(pointer) || Array.from(knownRefs).some($ref => $ref.startsWith(`${pointer}/`))) {
+        this.retainCallback(callback, visited);
+      }
+    });
+
+    // A Security Scheme component can be a `$ref` to another one, and the ones that were retained
+    // here were retained after `$ref`s were followed.
+    Array.from(this.$refs).forEach($ref => {
+      if (!knownRefs.has($ref)) {
+        this.accumulateUsedRefs(definition, this.$refs, $ref);
+      }
+    });
+  }
+
+  /**
+   * Retain the tags and security schemes that are used by the operations within the callbacks of
+   * an operation.
+   *
+   * @param callbacks `callbacks` of an operation.
+   * @param visited Callbacks and Path Items that have already been handled.
+   */
+  private retainCallbacks(callbacks: unknown, visited: Set<object>): void {
+    if (!callbacks || typeof callbacks !== 'object') {
+      return;
+    }
+
+    Object.values(callbacks).forEach(callback => {
+      this.retainCallback(callback, visited);
+    });
+  }
+
+  /**
+   * Retain the tags and security schemes that are used by the operations within a callback.
+   *
+   * @param callback Callback Object, or a `$ref` to one.
+   * @param visited Callbacks and Path Items that have already been handled.
+   */
+  private retainCallback(callback: unknown, visited: Set<object>): void {
+    if (!callback || typeof callback !== 'object' || visited.has(callback)) {
+      return;
+    }
+
+    visited.add(callback);
+
+    if (isRef(callback)) {
+      this.retainCallback(this.resolveLocalRef(callback), visited);
+      return;
+    }
+
+    Object.entries(callback).forEach(([expression, pathItem]) => {
+      if (!expression.startsWith('x-')) {
+        this.retainCallbackPathItem(pathItem, visited);
+      }
+    });
+  }
+
+  /**
+   * Retain the tags and security schemes that are used by the operations on a Path Item within a
+   * callback, and by the operations within their callbacks.
+   *
+   * @param pathItem Path Item Object, which can be a `$ref` to another.
+   * @param visited Callbacks and Path Items that have already been handled.
+   */
+  private retainCallbackPathItem(pathItem: unknown, visited: Set<object>): void {
+    if (!pathItem || typeof pathItem !== 'object' || visited.has(pathItem)) {
+      return;
+    }
+
+    visited.add(pathItem);
+
+    listPathItemOperations(pathItem as PathItemObject, this.definition).forEach(({ operation }) => {
+      (operation.tags || []).forEach((tag: string) => {
+        this.usedTags.add(tag);
+      });
+
+      this.retainSecurityRequirements(operation.security);
+      this.retainCallbacks(operation.callbacks, visited);
+    });
+
+    // Operations can be declared next to a `$ref` on a Path Item, so this is in addition to them.
+    if (isRef(pathItem)) {
+      this.retainCallbackPathItem(this.resolveLocalRef(pathItem), visited);
+    }
+  }
+
+  /** Look up what a `$ref` to somewhere within this definition points to. */
+  private resolveLocalRef(value: unknown): unknown {
+    const $ref = this.toRefString(value);
+    return $ref?.startsWith('#/') ? jsonPointer.get(this.definition, $ref.substring(1)) : undefined;
   }
 
   /**
