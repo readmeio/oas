@@ -630,6 +630,19 @@ export default function oasToHar(
                       value = [value];
                     }
 
+                    // An `encoding` with a JSON `contentType` and no `style` means that the property is sent
+                    // as JSON. `appendHarValue` would turn each key of an object into a form field and
+                    // lose the name of the property.
+                    // https://spec.openapis.org/oas/v3.1.0#encoding-object
+                    const encodingContentType = multipartContent
+                      ? multipartContent.mediaTypeObject.encoding?.[name]?.contentType
+                      : undefined;
+                    const isJSONPart =
+                      encodingContentType !== undefined &&
+                      matchesMimeType.json(encodingContentType) &&
+                      param.style === undefined &&
+                      param.explode === undefined;
+
                     value.forEach((val: string) => {
                       if (binaryTypes.includes(name)) {
                         const parsed = parseDataUrl(val);
@@ -641,7 +654,12 @@ export default function oasToHar(
                         }
                       }
 
-                      appendHarValue(har.postData?.params || [], name, val, addtlData);
+                      appendHarValue(
+                        har.postData?.params || [],
+                        name,
+                        isJSONPart && typeof val === 'object' && val !== null ? JSON.stringify(val) : val,
+                        addtlData,
+                      );
                     });
                   }
                 });
