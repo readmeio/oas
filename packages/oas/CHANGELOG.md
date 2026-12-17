@@ -1,5 +1,13 @@
 # oas
 
+## 40.2.1
+
+### Patch Changes
+
+- 217c4f9: Fix `oas/reducer` removing the components that are used by an operation it retains only because a selected operation references it. Reducing to an operation that has a `$ref` into `POST /pets` kept `POST /pets` but removed, for example, the schema that its request body references. Everything that those operations use is now retained, including when they reference further operations in turn.
+- Updated dependencies [3ee8c09]
+  - @readme/openapi-parser@12.0.1
+
 ## 40.2.0
 
 ### Minor Changes
