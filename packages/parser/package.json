@@ -27,6 +27,15 @@
   },
   "main": "dist/index.cjs",
   "module": "dist/index.js",
+  "browser": {
+    "dns/promises": false,
+    "fs": false,
+    "http": false,
+    "https": false,
+    "stream": false,
+    "stream/promises": false,
+    "zlib": false
+  },
   "types": "dist/index.d.cts",
   "engines": {
     "node": ">=22.19.0"
@@ -84,6 +93,7 @@
     "@types/node": "^26.6.11",
     "@typescript/native": "npm:typescript@^7.0.2",
     "@vitest/expect": "^5.1.2",
+    "esbuild": "^0.28.2",
     "nock": "^15.0.7",
     "tsdown": "^0.23.9",
     "vitest": "^5.1.2"
