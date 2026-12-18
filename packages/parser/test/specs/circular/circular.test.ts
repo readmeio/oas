@@ -22,8 +22,6 @@ describe('API with circular (recursive) $refs', () => {
   });
 
   it('should dereference successfully', async () => {
-    // 16.1.7 keeps a circular self-`$ref` at `circular.yaml#/definitions/thing` instead of
-    // rewriting it to the first inlined path (`#/paths/~1thing/get/responses/200/schema`).
     const api = await dereference<ValidAPIDefinition>(relativePath('specs/circular/circular.yaml'));
 
     expect(api).toStrictEqual(dereferencedAPI);
