@@ -50,7 +50,7 @@
   "dependencies": {
     "@readme/data-urls": "^4.1.0",
     "oas": "^40.2.0",
-    "qs": "^6.17.1",
+    "qs": "^6.17.2",
     "remove-undefined-objects": "^9.0.2"
   },
   "devDependencies": {
