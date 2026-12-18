@@ -12,7 +12,7 @@ import { query } from '../../analyzer/util.js';
 import { Operation } from '../../operation/index.js';
 import { hasWebhooks, isRef } from '../../types.js';
 import { findDiscriminatorChildren } from '../build-discriminator-one-of.js';
-import { isHttpMethod, listPathItemOperations, removePathItemOperation } from '../path-item-operations.js';
+import { isHttpMethod, isPathName, listPathItemOperations, removePathItemOperation } from '../path-item-operations.js';
 import { decodePointer, encodePointer } from '../refs.js';
 
 import { OperationSelection } from './operation-selection.js';
@@ -226,7 +226,7 @@ export class OpenAPITransformer {
 
     // Require at least one path or one webhook in the result.
     const definition = this.definition;
-    const hasPaths = Boolean(definition.paths && Object.keys(definition.paths).length);
+    const hasPaths = Object.keys(definition.paths ?? {}).some(isPathName);
     const webhooksLeft = hasWebhooks(definition) && Object.keys(definition.webhooks).length > 0;
 
     // If we don't have any paths or webhooks left, retain the reducer's no-match error to help catch
@@ -388,6 +388,8 @@ export class OpenAPITransformer {
     }
 
     const path = decodePointer(match[1]);
+    if (!isPathName(path)) return null;
+
     return { path, ...this.classifyPathItemRef(match[2], match[3]) };
   }
 
@@ -706,6 +708,8 @@ export class OpenAPITransformer {
       retainedCount = retained.size;
 
       Object.entries(this.definition.paths || {}).forEach(([path, pathItem]) => {
+        if (!isPathName(path)) return;
+
         const pathLC = path.toLowerCase();
         // A Path Item that is a `$ref` is retained intact, with every operation declared next to
         // the `$ref`.
@@ -786,6 +790,8 @@ export class OpenAPITransformer {
     }
 
     Object.keys(this.definition.paths).forEach(path => {
+      if (!isPathName(path)) return;
+
       // When only webhooks were requested (no path/operation filter), ignore all paths, but don't
       // delete them yet because a selected webhook may reference one of their operations. We'll
       // remove any that aren't referenced later.
@@ -930,6 +936,8 @@ export class OpenAPITransformer {
     }
 
     Object.keys(this.definition.paths).forEach(path => {
+      if (!isPathName(path)) return;
+
       const pathLC = path.toLowerCase();
       const excludePathItem =
         (this.hasPathSelection && this.isContainerExcluded(this.pathSelection, path)) ||
@@ -1010,7 +1018,8 @@ export class OpenAPITransformer {
 
     // If we don't have any paths left then retain the reducer's no-match error. An empty Paths
     // Object is valid OpenAPI so we allow it when pruning.
-    if (!Object.keys(this.definition.paths || {}).length) {
+    const keys = Object.keys(this.definition.paths);
+    if (!keys.some(isPathName)) {
       const webhooks = 'webhooks' in this.definition ? this.definition.webhooks : undefined;
       if (this.mode === 'reduce' && !(webhooks && Object.keys(webhooks).length)) {
         throw new Error(
@@ -1018,7 +1027,7 @@ export class OpenAPITransformer {
         );
       }
 
-      if (webhooks && Object.keys(webhooks).length) {
+      if (!keys.length && webhooks && Object.keys(webhooks).length) {
         delete this.definition.paths;
       }
     }
