@@ -44,9 +44,10 @@ describe('browser build', () => {
   });
 
   /**
-   * 16.1.1 called `!Buffer.isBuffer(result)` while parsing in-memory schemas. Browsers have no
-   * `Buffer`, so `validate()` threw. 16.1.4 guards that check. The dependency is bundled, so dist
-   * must be rebuilt with that version — installing a newer copy of the package is not enough.
+   * `@apidevtools/json-schema-ref-parser` 16.1.1 called `!Buffer.isBuffer(result)` while parsing
+   * in-memory schemas. Browsers have no `Buffer`, so `validate()` threw. 16.1.4 guards that check.
+   * The dependency is bundled, so dist must be rebuilt with that version — installing a newer copy
+   * of the package is not enough.
    */
   it('should not use unguarded Buffer.isBuffer checks in dist', () => {
     const distDir = path.join(import.meta.dirname, '../dist');
