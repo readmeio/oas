@@ -21,6 +21,13 @@ export default defineConfig(options => ({
   logLevel: options.watch ? 'info' : 'error',
   watch: options.watch,
 
+  deps: {
+    // `path-to-regexp` v9 is ESM-only, so it needs to be bundled into our CJS output rather
+    // than left as an external `require()`. Without that, `require('oas')` would try to
+    // `require()` an ESM package and blow up.
+    alwaysBundle: ['path-to-regexp'],
+  },
+
   hooks: {
     // `cjsDefault` only rewrites a declaration entry when its sole export is the default.
     // `src/index.ts` also re-exports a type, so the CJS `.d.cts` keeps `export { Oas as default }`
