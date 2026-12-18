@@ -240,6 +240,8 @@ export class OpenAPITransformer {
     // Remove any unused components.
     if ('components' in this.definition) {
       Object.keys(this.definition.components || {}).forEach(componentType => {
+        if (componentType.startsWith('x-')) return;
+
         Object.keys(this.definition.components?.[componentType as keyof ComponentsObject] || {}).forEach(component => {
           // Authored `$ref`s JSON-Pointer-encode `/` and `~` in the component name
           // (`foo/bar` → `foo~1bar`). Compare against that encoded form or cleanup

@@ -239,6 +239,27 @@ describe('OpenAPIReducer', () => {
       });
     });
 
+    it('should preserve extensions directly under components when removing unused schemas', () => {
+      const reduced = OpenAPIReducer.init({
+        ...petstore,
+        components: {
+          ...petstore.components,
+          'x-note': 'Internal use only',
+          'x-owner': { team: 'Orders' },
+          'x-regions': ['us', 'eu'],
+        },
+      } as OpenAPIDocument)
+        .byOperation('/store/order/{orderId}', 'get')
+        .reduce();
+
+      expect(reduced.components).toStrictEqual({
+        schemas: { Order: expect.any(Object) },
+        'x-note': 'Internal use only',
+        'x-owner': { team: 'Orders' },
+        'x-regions': ['us', 'eu'],
+      });
+    });
+
     it('should retain path-level parameters that a selected operation `$ref`s', async () => {
       const reduced = OpenAPIReducer.init(refPathItem as OpenAPIDocument)
         .byOperation('/stores', 'get')
