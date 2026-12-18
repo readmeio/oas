@@ -628,6 +628,47 @@ describe('OpenAPIReducer', () => {
 
       expect(reduced.paths?.['/pet/:id']).toStrictEqual(definition.paths?.['/pet/:id']);
       expect(reduced.components?.pathItems?.singlePet).toStrictEqual(definition.components?.pathItems?.singlePet);
+      expect(reduced.components?.securitySchemes).toStrictEqual(definition.components?.securitySchemes);
+    });
+
+    it('should retain the security schemes and tags that are used behind a Path Item `$ref`', async () => {
+      const petAuth = { type: 'http', scheme: 'bearer' };
+      const operation = { tags: ['pets'], security: [{ petAuth: [] }], responses: { 200: { description: 'OK' } } };
+      const definition = {
+        openapi: '3.1.0',
+        info: { title: 'Path Item `$ref`', version: '1.0.0' },
+        tags: [{ name: 'pets' }, { name: 'events' }, { name: 'admin' }],
+        paths: {
+          '/pets': { $ref: '#/components/pathItems/pets' },
+          '/admin': { get: { tags: ['admin'], security: [{ adminAuth: [] }], responses: operation.responses } },
+        },
+        webhooks: {
+          petCreated: { $ref: '#/components/pathItems/petCreated' },
+        },
+        components: {
+          pathItems: {
+            pets: { $ref: '#/components/pathItems/shared' },
+            shared: { get: operation },
+            petCreated: { post: { ...operation, tags: ['events'], security: [{ eventAuth: [] }] } },
+          },
+          securitySchemes: { petAuth, eventAuth: petAuth, adminAuth: petAuth },
+        },
+      } as OpenAPIDocument;
+
+      const reduced = OpenAPIReducer.init(definition).byPath('/pets').reduce();
+
+      await expect(reduced).toBeAValidOpenAPIDefinition();
+
+      // Reducing by a path alone retains every webhook.
+      expect(reduced.components?.securitySchemes).toStrictEqual({ petAuth, eventAuth: petAuth });
+      expect(reduced.tags).toStrictEqual([{ name: 'pets' }, { name: 'events' }]);
+
+      const webhookReduced = OpenAPIReducer.init(definition).byWebhook('petCreated').reduce();
+
+      await expect(webhookReduced).toBeAValidOpenAPIDefinition();
+
+      expect(webhookReduced.components?.securitySchemes).toStrictEqual({ eventAuth: petAuth });
+      expect(webhookReduced.tags).toStrictEqual([{ name: 'events' }]);
     });
 
     it('should drop an unselected referenced Path Item and its unused component', async () => {
@@ -1494,6 +1535,31 @@ describe('OpenAPIReducer', () => {
 
       expect(reduced.paths).toStrictEqual({ '/pets': { post: definition.paths?.['/pets']?.post } });
       expect(reduced.components).toStrictEqual({ schemas: { NewPet: { type: 'object' } } });
+    });
+
+    it('should retain the security scheme that a referenced operation requires through a `$ref`', async () => {
+      const bearerAuth = { type: 'http', scheme: 'bearer' };
+      const definition = {
+        openapi: '3.1.0',
+        info: { title: 'Security scheme that is a `$ref`', version: '1.0.0' },
+        paths: {
+          '/cats': { get: respondsWith({ $ref: `#/paths/~1pets${petResponse}` }) },
+          '/pets': { post: { security: [{ petAuth: [] }], ...respondsWith({ type: 'object' }) } },
+        },
+        components: {
+          securitySchemes: {
+            petAuth: { $ref: '#/components/securitySchemes/bearerAuth' },
+            bearerAuth,
+            unused: bearerAuth,
+          },
+        },
+      } as OpenAPIDocument;
+
+      const reduced = OpenAPIReducer.init(definition).byPath('/cats').reduce();
+
+      await expect(reduced).toBeAValidOpenAPIDefinition();
+
+      expect(Object.keys(reduced.components?.securitySchemes || {})).toStrictEqual(['petAuth', 'bearerAuth']);
     });
 
     it('should retain what every operation uses when their whole Path Item is referenced', async () => {
