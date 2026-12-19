@@ -22,6 +22,25 @@ import requestBodyRawBody from './__datasets__/requestBody-raw_body.json' with {
 // oxlint-disable-next-line vitest/require-hook
 expect.extend({ toBeAValidHAR });
 
+function getMultipartParams(properties: object, encoding: object, body: object) {
+  const spec = Oas.init({
+    openapi: '3.1.0',
+    info: { title: 'Uploads', version: '1.0.0' },
+    paths: {
+      '/uploads': {
+        post: {
+          requestBody: {
+            content: { 'multipart/form-data': { schema: { type: 'object', properties }, encoding } },
+          },
+          responses: { 201: { description: 'Created' } },
+        },
+      },
+    },
+  });
+
+  return oasToHar(spec, spec.operation('/uploads', 'post'), { body }).log.entries[0].request.postData?.params;
+}
+
 describe('request body handling', () => {
   describe('`body` data handling', () => {
     it('should not fail if a request body is present without a `schema`', () => {
@@ -704,6 +723,47 @@ describe('request body handling', () => {
               { name: 'metadata[source]', value: 'api-explorer' },
               { name: 'workspace_id', value: 'aaaa-bbbb-cccc-dddd' },
             ],
+          });
+        });
+
+        describe('and the encoding of an object has a JSON `contentType`', () => {
+          const image = 'data:image/png;name=owlbert.png;base64,iVBORw0KGgo=';
+          const metadata = { type: 'object', properties: { title: { type: 'string' }, public: { type: 'boolean' } } };
+
+          it('should send the object as JSON', () => {
+            const params = getMultipartParams(
+              { file: { type: 'string', format: 'binary' }, metadata },
+              { file: { contentType: 'image/png' }, metadata: { contentType: 'application/json' } },
+              { file: image, metadata: { title: 'Owlbert', public: false } },
+            );
+
+            expect(params).toStrictEqual([
+              { name: 'file', fileName: 'owlbert.png', contentType: 'image/png', value: image },
+              { name: 'metadata', value: '{"title":"Owlbert","public":false}' },
+            ]);
+          });
+
+          it('should send each object within an array as JSON', () => {
+            const params = getMultipartParams(
+              { pages: { type: 'array', items: metadata } },
+              { pages: { contentType: 'application/json' } },
+              { pages: [{ title: 'One' }, { title: 'Two', public: true }] },
+            );
+
+            expect(params).toStrictEqual([
+              { name: 'pages', value: '{"title":"One"}' },
+              { name: 'pages', value: '{"title":"Two","public":true}' },
+            ]);
+          });
+
+          it('should still expand the object if the encoding also has `explode`', () => {
+            const params = getMultipartParams(
+              { metadata },
+              { metadata: { contentType: 'application/json', explode: true } },
+              { metadata: { title: 'Owlbert' } },
+            );
+
+            expect(params).toStrictEqual([{ name: 'title', value: 'Owlbert' }]);
           });
         });
 
