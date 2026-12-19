@@ -66,13 +66,6 @@ function formatter(
   onlyIfExists = false,
   api?: OpenAPIDocument,
 ) {
-  if (param.style) {
-    const value = getParamValue(values, param, type);
-    // Note: Technically we could send everything through the format style and choose the proper
-    // default for each `in` type (e.g. query defaults to form).
-    return formatStyle(value, param);
-  }
-
   let value: unknown;
 
   // Handle missing values
@@ -99,6 +92,12 @@ function formatter(
     const contentType = getParameterContentType(param);
     const schema = contentType ? getParameterContentSchema(param, contentType, api) : null;
     value = schema?.default;
+  }
+
+  if (param.style) {
+    // Note: Technically we could send everything through the format style and choose the proper
+    // default for each `in` type (e.g. query defaults to form).
+    return formatStyle(value, param);
   }
 
   // Path params still need a placeholder when we have no supplied value and no usable default
