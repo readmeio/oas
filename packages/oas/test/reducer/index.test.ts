@@ -30,6 +30,11 @@ import tagQuirks from '../__datasets__/tag-quirks.json' with { type: 'json' };
 // oxlint-disable-next-line vitest/require-hook
 expect.extend({ toBeAValidOpenAPIDefinition });
 
+const petstoreWithPathExtension = {
+  ...petstore,
+  paths: { ...petstore.paths, 'x-note': 'Internal use only' },
+} as unknown as OpenAPIDocument;
+
 function respondsWith(schema: Record<string, unknown>) {
   return { responses: { 200: { description: 'OK', content: { 'application/json': { schema } } } } };
 }
@@ -207,11 +212,9 @@ describe('OpenAPIReducer', () => {
     });
 
     describe('error handling', () => {
-      it('should throw an error if we end up with a definition that has no paths', () => {
+      it('should throw when only extensions remain under paths', () => {
         expect(() => {
-          OpenAPIReducer.init(petstore as OpenAPIDocument)
-            .byTag('unknownTag')
-            .reduce();
+          OpenAPIReducer.init(petstoreWithPathExtension).byTag('unknownTag').reduce();
         }).toThrow('All paths in the API definition were removed. Did you supply the right path name to reduce by?');
       });
     });
@@ -219,7 +222,7 @@ describe('OpenAPIReducer', () => {
 
   describe('.byOperation()', () => {
     it('should reduce by the supplied operation', async () => {
-      const reduced = OpenAPIReducer.init(petstore as OpenAPIDocument)
+      const reduced = OpenAPIReducer.init(petstoreWithPathExtension)
         .byOperation('/store/order/{orderId}', 'Get')
         .reduce();
 
@@ -227,6 +230,7 @@ describe('OpenAPIReducer', () => {
 
       expect(reduced.tags).toStrictEqual([{ name: 'store', description: 'Access to Petstore orders' }]);
       expect(reduced.paths).toStrictEqual({
+        'x-note': 'Internal use only',
         '/store/order/{orderId}': {
           get: expect.any(Object),
         },
@@ -236,6 +240,27 @@ describe('OpenAPIReducer', () => {
         schemas: {
           Order: expect.any(Object),
         },
+      });
+    });
+
+    it('should preserve extensions directly under components when removing unused schemas', () => {
+      const reduced = OpenAPIReducer.init({
+        ...petstore,
+        components: {
+          ...petstore.components,
+          'x-note': 'Internal use only',
+          'x-owner': { team: 'Orders' },
+          'x-regions': ['us', 'eu'],
+        },
+      } as OpenAPIDocument)
+        .byOperation('/store/order/{orderId}', 'get')
+        .reduce();
+
+      expect(reduced.components).toStrictEqual({
+        schemas: { Order: expect.any(Object) },
+        'x-note': 'Internal use only',
+        'x-owner': { team: 'Orders' },
+        'x-regions': ['us', 'eu'],
       });
     });
 
