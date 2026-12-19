@@ -1,5 +1,13 @@
 # @readme/oas-to-har
 
+## 40.2.2
+
+### Patch Changes
+
+- 7c26c0c: chore(deps): bump the minor-production-deps group with 2 updates
+- Updated dependencies [677a312]
+  - oas@40.2.2
+
 ## 40.2.0
 
 ### Minor Changes

@@ -1,5 +1,17 @@
 # @readme/openapi-parser
 
+## 12.0.2
+
+### Patch Changes
+
+- 83c4d3d: Upgrade `@apidevtools/json-schema-ref-parser` to 16.1.8. In-memory schemas no longer throw `Buffer is not defined` in browsers. Circular self-`$ref`s keep their original target instead of being rewritten to the first inlined path.
+
+## 12.0.1
+
+### Patch Changes
+
+- 3ee8c09: Allow `@readme/openapi-parser` to be bundled for browsers without extra configuration. Node builtins pulled in by `@apidevtools/json-schema-ref-parser` (`fs`, `http`, `https`, `stream`, `stream/promises`, `zlib`, `dns/promises`) are now marked as browser stubs.
+
 ## 12.0.0
 
 ### Major Changes

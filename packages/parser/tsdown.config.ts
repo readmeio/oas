@@ -10,7 +10,10 @@ export default defineConfig(options => ({
 
   deps: {
     // `@apidevtools/json-schema-ref-parser` is ESM-only, so it needs to be bundled into our CJS
-    // output rather than left as an external `require()`.
+    // output rather than left as an external `require()`. Bundling also inlines its
+    // `import(httpModuleName)` specifiers into `import("http")` etc. Those Node builtins are
+    // lazy and Node-only; package.json `browser` maps them to false so browser bundlers stub
+    // them instead of failing to resolve.
     alwaysBundle: ['@apidevtools/json-schema-ref-parser'],
 
     // Rolldown follows this package's indirect `undici` require and would inline the whole module.
