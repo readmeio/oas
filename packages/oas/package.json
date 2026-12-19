@@ -1,6 +1,6 @@
 {
   "name": "oas",
-  "version": "40.2.1",
+  "version": "40.2.2",
   "description": "Comprehensive tooling for working with OpenAPI definitions",
   "license": "MIT",
   "author": "ReadMe <support@readme.io> (https://readme.com)",
@@ -87,13 +87,13 @@
     "watch": "tsc --watch"
   },
   "dependencies": {
-    "@readme/openapi-parser": "^12.0.1",
+    "@readme/openapi-parser": "^12.0.2",
     "@scalar/openapi-types": "^0.9.8",
     "@types/json-schema": "^7.0.11",
     "json-schema-merge-allof": "^0.8.1",
     "jsonpath-plus": "^11.3.0",
     "jsonpointer": "^5.0.0",
-    "path-to-regexp": "^8.4.2",
+    "path-to-regexp": "^9.0.1",
     "remove-undefined-objects": "^9.0.2"
   },
   "devDependencies": {

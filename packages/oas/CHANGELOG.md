@@ -1,5 +1,13 @@
 # oas
 
+## 40.2.2
+
+### Patch Changes
+
+- 677a312: Upgrade `path-to-regexp` to 9.0.1. The package is now ESM-only, so it is bundled into the CJS build instead of being left as an external `require()`.
+- Updated dependencies [83c4d3d]
+  - @readme/openapi-parser@12.0.2
+
 ## 40.2.1
 
 ### Patch Changes

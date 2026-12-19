@@ -1,6 +1,6 @@
 {
   "name": "@readme/openapi-parser",
-  "version": "12.0.1",
+  "version": "12.0.2",
   "description": "Swagger 2.0 and OpenAPI 3.x parser and validator for Node and browsers",
   "license": "MIT",
   "author": "ReadMe <support@readme.io> (https://readme.com)",
@@ -78,7 +78,7 @@
     "test": "echo 'Please run tests from the root!' && exit 1"
   },
   "dependencies": {
-    "@apidevtools/json-schema-ref-parser": "^16.1.1",
+    "@apidevtools/json-schema-ref-parser": "^16.1.8",
     "@readme/better-ajv-errors": "^2.3.2",
     "@readme/openapi-schemas": "^5.0.0",
     "@types/json-schema": "^7.0.15",

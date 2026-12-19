@@ -1,5 +1,12 @@
 # jest-expect-openapi
 
+## 12.0.2
+
+### Patch Changes
+
+- Updated dependencies [83c4d3d]
+  - @readme/openapi-parser@12.0.2
+
 ## 12.0.1
 
 ### Patch Changes
