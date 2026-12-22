@@ -373,16 +373,38 @@ export class OpenAPITransformer {
   }
 
   /**
-   * Rewrite a `$ref` that addresses this definition by its OpenAPI 3.2 `$self` URI into the `#/…`
-   * form that every other `$ref` into the definition has. `$self` is the base URI of the
+   * Normalize a `$ref` into this definition to the pointer that it is compared against the keys in
+   * the definition with.
+   *
+   * A `$ref` that addresses this definition by its OpenAPI 3.2 `$self` URI is rewritten into the
+   * `#/…` form that every other `$ref` into the definition has. `$self` is the base URI of the
    * definition, so `https://example.com/openapi.json#/components/schemas/Pet` and a relative
    * `openapi.json#/components/schemas/Pet` are the same reference as `#/components/schemas/Pet`.
+   *
+   * A local `$ref` is then percent-decoded. A `$ref` is a URI reference, so
+   * `#/paths/~1pets~1%7Bid%7D` and `#/paths/~1pets~1{id}` are the same pointer. `findRef()`
+   * decodes them in the same way. JSON Pointer escapes (`~0`, `~1`) are left in place.
    *
    * A `$ref` into any other document is returned as it was written.
    *
    * @see {@link https://spec.openapis.org/oas/v3.2.0.html#openapi-object}
    */
   private normalizeRef($ref: string): string {
+    const local = this.rewriteSelfRef($ref);
+    if (!local.startsWith('#') || !local.includes('%')) {
+      return local;
+    }
+
+    try {
+      return decodeURIComponent(local);
+    } catch {
+      // Malformed percent-encoding can only match a key as it was written.
+      return local;
+    }
+  }
+
+  /** Rewrite a `$ref` that addresses this definition by its `$self` URI into its `#/…` form. */
+  private rewriteSelfRef($ref: string): string {
     const fragmentAt = $ref.indexOf('#');
     if (!this.selfURI || fragmentAt <= 0) {
       return $ref;
@@ -1196,8 +1218,9 @@ export class OpenAPITransformer {
       // `servers`, `summary`, etc. are retained as-is.
       listPathItemOperations(pathItem, this.definition).forEach(({ method, operation }) => {
         // If this operation isn't part of our resulting API definition then ignore it. We'll
-        // remove it later.
-        if (!this.shouldRetainOperation(this.pathSelection, path, method, operation)) {
+        // remove it later. Operations that are declared next to a `$ref` are never removed, so
+        // what they reference has to be retained even when a filter selects them.
+        if (!isRef(pathItem) && !this.shouldRetainOperation(this.pathSelection, path, method, operation)) {
           return;
         }
 
@@ -1267,8 +1290,12 @@ export class OpenAPITransformer {
       // `servers`, `summary`, etc. are retained as-is.
       listPathItemOperations(webhook, this.definition).forEach(({ method, operation }) => {
         // If this operation isn't part of our resulting API definition then ignore it. We'll
-        // remove it later.
-        if (!this.shouldRetainOperation(this.webhookSelection, webhookName, method, operation)) {
+        // remove it later. Operations that are declared next to a `$ref` are never removed, so
+        // what they reference has to be retained even when a filter selects them.
+        if (
+          typeof webhook.$ref !== 'string' &&
+          !this.shouldRetainOperation(this.webhookSelection, webhookName, method, operation)
+        ) {
           return;
         }
 
