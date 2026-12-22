@@ -322,7 +322,6 @@ describe('OpenAPIPruner', () => {
   });
 
   describe('security schemes and tags that are used behind a Path Item `$ref`', () => {
-    const ok = { responses: { 200: { description: 'OK' } } };
     const petAuth = { type: 'http', scheme: 'bearer' };
     const getPet = { tags: ['pets'], security: [{ petAuth: [] }], ...ok };
     const pets = { $ref: '#/components/pathItems/pets' };
@@ -564,7 +563,6 @@ describe('OpenAPIPruner', () => {
   });
 
   describe('security schemes and tags that are used by a callback operation', () => {
-    const ok = { responses: { 200: { description: 'OK' } } };
     const petAuth = { type: 'http', scheme: 'bearer' };
     const url = '{$request.query.url}';
     const notify = { tags: ['events'], security: [{ petAuth: [] }], ...ok };
