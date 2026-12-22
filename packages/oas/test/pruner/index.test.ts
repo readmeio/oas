@@ -341,6 +341,244 @@ describe('OpenAPIPruner', () => {
     }).toThrow('Cannot remove operation `POST /b` because it is referenced.');
   });
 
+  describe('security schemes and tags that are used by a callback operation', () => {
+    const ok = { responses: { 200: { description: 'OK' } } };
+    const petAuth = { type: 'http', scheme: 'bearer' };
+    const url = '{$request.query.url}';
+    const notify = { tags: ['events'], security: [{ petAuth: [] }], ...ok };
+    const created = { $ref: '#/components/callbacks/created' };
+    const createPet = { post: { ...ok, callbacks: { created } } };
+
+    function definitionOf({ components, paths, ...rest }: Record<string, object>, openapi: string = '3.1.0') {
+      return {
+        openapi,
+        info: { title: 'Callbacks', version: '1.0.0' },
+        tags: [{ name: 'events' }, { name: 'admin' }, { name: 'unused' }],
+        paths: { ...paths, '/admin': { get: { tags: ['admin'], ...ok } } },
+        ...rest,
+        components: { ...components, securitySchemes: { petAuth, unused: petAuth } },
+      } as OpenAPIDocument;
+    }
+
+    it.each<[string, Record<string, object>]>([
+      [
+        'is written inline',
+        { paths: { '/pets': { post: { ...ok, callbacks: { created: { [url]: { post: notify } } } } } } },
+      ],
+      [
+        'is a component',
+        { paths: { '/pets': createPet }, components: { callbacks: { created: { [url]: { post: notify } } } } },
+      ],
+      [
+        'is a component that is a `$ref` to another',
+        {
+          paths: { '/pets': createPet },
+          components: {
+            callbacks: { created: { $ref: '#/components/callbacks/shared' }, shared: { [url]: { post: notify } } },
+          },
+        },
+      ],
+      [
+        'is a component that is only referenced in part',
+        {
+          paths: {
+            '/pets': {
+              get: { responses: { 200: { $ref: `#/components/callbacks/created/${url}/post/responses/200` } } },
+            },
+          },
+          components: { callbacks: { created: { [url]: { post: notify } } } },
+        },
+      ],
+      [
+        'is on a webhook operation',
+        { webhooks: { newPet: createPet }, components: { callbacks: { created: { [url]: { post: notify } } } } },
+      ],
+      [
+        'is on an operation that is declared next to a Path Item `$ref`',
+        {
+          paths: { '/pets': { $ref: '#/components/pathItems/pets', ...createPet } },
+          components: { callbacks: { created: { [url]: { post: notify } } }, pathItems: { pets: { get: ok } } },
+        },
+      ],
+      [
+        'is on an operation that is behind a Path Item `$ref`',
+        {
+          paths: { '/pets': { $ref: '#/components/pathItems/pets' } },
+          components: { callbacks: { created: { [url]: { post: notify } } }, pathItems: { pets: createPet } },
+        },
+      ],
+      [
+        'is on an operation that is behind Path Items that `$ref` each other',
+        {
+          webhooks: { newPet: { $ref: '#/components/pathItems/pets' } },
+          components: {
+            callbacks: { created: { [url]: { post: notify } } },
+            pathItems: {
+              pets: { $ref: '#/components/pathItems/shared' },
+              shared: { $ref: '#/components/pathItems/pets', ...createPet },
+            },
+          },
+        },
+      ],
+      [
+        'is on an operation of a Path Item component that is only referenced in part',
+        {
+          paths: {
+            '/pets': { get: { responses: { 200: { $ref: '#/components/pathItems/pets/get/responses/200' } } } },
+          },
+          components: {
+            pathItems: {
+              pets: { get: ok, post: { ...ok, callbacks: { created: { [url]: { post: notify } } } } },
+            },
+          },
+        },
+      ],
+      [
+        'is within another callback',
+        {
+          paths: { '/pets': createPet },
+          components: {
+            callbacks: {
+              created: { [url]: { post: { ...ok, callbacks: { delivered: { [url]: { post: notify } } } } } },
+            },
+          },
+        },
+      ],
+      [
+        'has an operation with that same callback',
+        {
+          paths: { '/pets': createPet },
+          components: { callbacks: { created: { [url]: { post: { ...notify, callbacks: { created } } } } } },
+        },
+      ],
+      [
+        'has a Path Item that is a `$ref`',
+        {
+          paths: { '/pets': createPet },
+          components: {
+            callbacks: { created: { [url]: { $ref: '#/components/pathItems/notify' } } },
+            pathItems: { notify: { post: notify } },
+          },
+        },
+      ],
+      [
+        'has a Path Item with an operation that is declared next to a `$ref`',
+        {
+          paths: { '/pets': createPet },
+          components: {
+            callbacks: { created: { [url]: { $ref: '#/components/pathItems/notify', post: notify } } },
+            pathItems: { notify: { $ref: '#/components/pathItems/notify' } },
+          },
+        },
+      ],
+    ])('retains them when the callback %s', (_, definition) => {
+      const pruned = OpenAPIPruner.init(definitionOf(definition)).removePath('/admin').prune();
+
+      expect(pruned.components?.securitySchemes).toStrictEqual({ petAuth });
+      expect(pruned.tags).toStrictEqual([{ name: 'events' }]);
+    });
+
+    it('retains them for OpenAPI 3.2 `additionalOperations`', async () => {
+      const definition = definitionOf(
+        {
+          paths: {
+            '/pets': {
+              additionalOperations: {
+                COPY: { ...ok, callbacks: { copied: { [url]: { additionalOperations: { NOTIFY: notify } } } } },
+              },
+            },
+          },
+        },
+        '3.2.0',
+      );
+
+      const pruned = OpenAPIPruner.init(definition).removePath('/admin').prune();
+
+      await expect(pruned).toBeAValidOpenAPIDefinition();
+      expect(pruned.components?.securitySchemes).toStrictEqual({ petAuth });
+      expect(pruned.tags).toStrictEqual([{ name: 'events' }]);
+    });
+
+    it('retains a tag that is removed when a callback operation still has it', async () => {
+      const definition = definitionOf({
+        paths: { '/pets': createPet, '/events': { get: { tags: ['events'], ...ok } } },
+        components: { callbacks: { created: { [url]: { post: notify } } } },
+      });
+
+      const pruned = OpenAPIPruner.init(definition).removeTag('events').prune();
+
+      await expect(pruned).toBeAValidOpenAPIDefinition();
+      expect(Object.keys(pruned.paths || {})).toStrictEqual(['/pets', '/admin']);
+      expect(pruned.components).toStrictEqual({
+        callbacks: { created: { [url]: { post: notify } } },
+        securitySchemes: { petAuth },
+      });
+      expect(pruned.tags).toStrictEqual([{ name: 'events' }, { name: 'admin' }]);
+    });
+
+    it('retains the security scheme that a retained security scheme is a `$ref` to', async () => {
+      const definition = definitionOf({
+        paths: { '/pets': createPet },
+        components: { callbacks: { created: { [url]: { post: notify } } } },
+      });
+      definition.components!.securitySchemes = {
+        petAuth: { $ref: '#/components/securitySchemes/sharedAuth' },
+        sharedAuth: { $ref: '#/components/securitySchemes/bearerAuth' },
+        bearerAuth: petAuth,
+        unused: petAuth,
+      };
+
+      const pruned = OpenAPIPruner.init(definition).removePath('/admin').prune();
+
+      await expect(pruned).toBeAValidOpenAPIDefinition();
+      expect(Object.keys(pruned.components?.securitySchemes || {})).toStrictEqual([
+        'petAuth',
+        'sharedAuth',
+        'bearerAuth',
+      ]);
+    });
+
+    it('removes them together with the operation that has the callback', () => {
+      const definition = definitionOf({
+        paths: { '/pets': { ...createPet, get: ok } },
+        components: { callbacks: { created: { [url]: { post: notify } } } },
+      });
+
+      const pruned = OpenAPIPruner.init(definition).removeOperation('/pets', 'post').prune();
+
+      expect(pruned.paths?.['/pets']).toStrictEqual({ get: ok });
+      expect(pruned).not.toHaveProperty('components');
+      expect(pruned.tags).toStrictEqual([{ name: 'admin' }]);
+    });
+
+    it('does not retain them for a Paths Object extension', () => {
+      const definition = definitionOf({
+        paths: {
+          '/pets': { get: ok },
+          'x-defaults': { post: { ...ok, callbacks: { created: { [url]: { post: notify } } } } },
+        },
+      });
+
+      const pruned = OpenAPIPruner.init(definition).removePath('/admin').prune();
+
+      expect(Object.keys(pruned.paths || {})).toStrictEqual(['/pets', 'x-defaults']);
+      expect(pruned).not.toHaveProperty('components');
+      expect(pruned).not.toHaveProperty('tags');
+    });
+
+    it('does not retain them for a callback component that nothing references', () => {
+      const definition = definitionOf({
+        paths: { '/pets': { get: ok } },
+        components: { callbacks: { created: { [url]: { post: notify } } } },
+      });
+
+      const pruned = OpenAPIPruner.init(definition).removePath('/admin').prune();
+
+      expect(pruned).not.toHaveProperty('components');
+      expect(pruned).not.toHaveProperty('tags');
+    });
+  });
+
   it('refuses to remove a Path Item that another path `$ref`s', () => {
     const definition = refPathItem as OAS31Document;
 
