@@ -1111,6 +1111,102 @@ describe('OpenAPIReducer', () => {
     });
   });
 
+  describe('callbacks', () => {
+    const ok = { responses: { 200: { description: 'OK' } } };
+    const bearer = { type: 'http', scheme: 'bearer' };
+    const url = '{$request.query.url}';
+
+    function definitionOf(paths: Record<string, object>) {
+      return {
+        openapi: '3.1.0',
+        info: { title: 'Callbacks', version: '1.0.0' },
+        tags: [{ name: 'events' }, { name: 'deliveries' }, { name: 'admin' }, { name: 'unused' }],
+        paths: {
+          ...paths,
+          '/admin': {
+            get: {
+              ...ok,
+              callbacks: {
+                audited: { [url]: { post: { tags: ['admin'], security: [{ adminAuth: [] }], ...ok } } },
+              },
+            },
+          },
+        },
+        components: {
+          callbacks: {
+            created: {
+              [url]: {
+                post: {
+                  tags: ['events'],
+                  security: [{ petAuth: [] }],
+                  ...ok,
+                  callbacks: {
+                    delivered: { [url]: { post: { tags: ['deliveries'], security: [{ deliveryAuth: [] }], ...ok } } },
+                  },
+                },
+              },
+            },
+          },
+          securitySchemes: { petAuth: bearer, deliveryAuth: bearer, adminAuth: bearer, unused: bearer },
+        },
+      } as OpenAPIDocument;
+    }
+
+    it('should retain the security schemes and tags that the callback operations of a selected operation use', async () => {
+      const definition = definitionOf({
+        '/pets': { post: { ...ok, callbacks: { created: { $ref: '#/components/callbacks/created' } } } },
+      });
+
+      const reduced = OpenAPIReducer.init(definition).byPath('/pets').reduce();
+
+      await expect(reduced).toBeAValidOpenAPIDefinition();
+
+      expect(reduced.paths).toStrictEqual({ '/pets': definition.paths?.['/pets'] });
+      expect(reduced.components?.callbacks).toStrictEqual(definition.components?.callbacks);
+      expect(Object.keys(reduced.components?.securitySchemes || {})).toStrictEqual(['petAuth', 'deliveryAuth']);
+      expect(reduced.tags).toStrictEqual([{ name: 'events' }, { name: 'deliveries' }]);
+    });
+
+    it('should retain them for an operation that is only retained because it is referenced', async () => {
+      const definition = definitionOf({
+        '/cats': {
+          get: { responses: { 200: { $ref: '#/paths/~1pets/post/responses/200' } } },
+        },
+        '/pets': {
+          post: { ...ok, callbacks: { created: { $ref: '#/components/callbacks/created' } } },
+          get: {
+            ...ok,
+            callbacks: { listed: { [url]: { post: { tags: ['unused'], security: [{ unused: [] }], ...ok } } } },
+          },
+        },
+      });
+
+      const reduced = OpenAPIReducer.init(definition).byPath('/cats').reduce();
+
+      await expect(reduced).toBeAValidOpenAPIDefinition();
+
+      expect(reduced.paths).toStrictEqual({
+        '/cats': definition.paths?.['/cats'],
+        '/pets': { post: definition.paths?.['/pets']?.post },
+      });
+      expect(Object.keys(reduced.components?.securitySchemes || {})).toStrictEqual(['petAuth', 'deliveryAuth']);
+      expect(reduced.tags).toStrictEqual([{ name: 'events' }, { name: 'deliveries' }]);
+    });
+
+    it('should not retain them for the callbacks of operations that are removed', async () => {
+      const definition = definitionOf({
+        '/pets': { post: { ...ok, callbacks: { created: { $ref: '#/components/callbacks/created' } } } },
+      });
+
+      const reduced = OpenAPIReducer.init(definition).byPath('/admin').reduce();
+
+      await expect(reduced).toBeAValidOpenAPIDefinition();
+
+      expect(reduced.components).toStrictEqual({ securitySchemes: { adminAuth: bearer } });
+      expect(reduced.tags).toStrictEqual([{ name: 'admin' }]);
+    });
+  });
+
   describe('.byOperationId()', () => {
     it('should reduce by exact authored operation IDs and intersect with other filters', async () => {
       const reduced = OpenAPIReducer.init(petstore as OpenAPIDocument)
