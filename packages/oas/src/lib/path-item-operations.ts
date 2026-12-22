@@ -5,6 +5,11 @@ import { supportedMethods } from '../utils.js';
 
 const httpMethods: ReadonlySet<string> = new Set(supportedMethods);
 
+/** Skip Paths Object extensions while leaving leading-slash validation to the parser. */
+export function isPathName(key: string): boolean {
+  return !key.startsWith('x-');
+}
+
 /**
  * A fixed Path Item method (`get`, `query`, …), matched case-insensitively. `GET` and `get` are
  * the same method. Custom methods such as `COPY` are not.

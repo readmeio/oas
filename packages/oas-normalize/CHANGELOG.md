@@ -1,5 +1,13 @@
 # oas-normalize
 
+## 20.0.1
+
+### Patch Changes
+
+- 7c26c0c: chore(deps): bump the minor-production-deps group with 2 updates
+- Updated dependencies [83c4d3d]
+  - @readme/openapi-parser@12.0.2
+
 ## 20.0.0
 
 ### Major Changes

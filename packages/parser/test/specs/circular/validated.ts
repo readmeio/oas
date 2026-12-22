@@ -143,7 +143,7 @@ const validatedAPI = {
             200: {
               description: 'Returns a thing',
               schema: {
-                $ref: '#/paths/~1thing/get/responses/200/schema',
+                $ref: 'circular.yaml#/definitions/thing',
               },
             },
           },
@@ -180,7 +180,7 @@ const validatedAPI = {
         title: 'pet',
       },
       thing: {
-        $ref: '#/paths/~1thing/get/responses/200/schema',
+        $ref: 'circular.yaml#/definitions/thing',
       },
       person: {
         $ref: 'definitions/person.yaml',
