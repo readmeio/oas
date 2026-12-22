@@ -1,6 +1,6 @@
 {
   "name": "@readme/openapi-parser",
-  "version": "12.0.0",
+  "version": "12.0.2",
   "description": "Swagger 2.0 and OpenAPI 3.x parser and validator for Node and browsers",
   "license": "MIT",
   "author": "ReadMe <support@readme.io> (https://readme.com)",
@@ -27,6 +27,15 @@
   },
   "main": "dist/index.cjs",
   "module": "dist/index.js",
+  "browser": {
+    "dns/promises": false,
+    "fs": false,
+    "http": false,
+    "https": false,
+    "stream": false,
+    "stream/promises": false,
+    "zlib": false
+  },
   "types": "dist/index.d.cts",
   "engines": {
     "node": ">=22.19.0"
@@ -69,7 +78,7 @@
     "test": "echo 'Please run tests from the root!' && exit 1"
   },
   "dependencies": {
-    "@apidevtools/json-schema-ref-parser": "^16.1.1",
+    "@apidevtools/json-schema-ref-parser": "^16.1.8",
     "@readme/better-ajv-errors": "^2.3.2",
     "@readme/openapi-schemas": "^5.0.0",
     "@types/json-schema": "^7.0.15",
@@ -84,6 +93,7 @@
     "@types/node": "^26.6.11",
     "@typescript/native": "npm:typescript@^7.0.2",
     "@vitest/expect": "^5.1.2",
+    "esbuild": "^0.28.2",
     "nock": "^15.0.7",
     "tsdown": "^0.23.9",
     "vitest": "^5.1.2"

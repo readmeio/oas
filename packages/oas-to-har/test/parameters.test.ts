@@ -410,6 +410,18 @@ describe('parameter handling', () => {
       );
     });
 
+    it('should use the default of a required parameter that has an explicit `style`', async () => {
+      await assertPath(
+        {
+          parameters: [
+            { name: 'id', in: 'path', required: true, style: 'simple', explode: false, schema: { default: 'value' } },
+          ],
+        },
+        {},
+        'https://example.com/path-param/value',
+      );
+    });
+
     it('should use the parameter name when a required schema has no default', async () => {
       await assertPath(
         {
@@ -540,6 +552,18 @@ describe('parameter handling', () => {
       await assertQueryParams(
         {
           parameters: [{ name: 'a', in: 'query', required: true, schema: { default: 'value' } }],
+        },
+        {},
+        [{ name: 'a', value: 'value' }],
+      );
+    });
+
+    it('should use the default of a required parameter that has an explicit `style`', async () => {
+      await assertQueryParams(
+        {
+          parameters: [
+            { name: 'a', in: 'query', required: true, style: 'form', explode: true, schema: { default: 'value' } },
+          ],
         },
         {},
         [{ name: 'a', value: 'value' }],
@@ -1064,6 +1088,18 @@ describe('parameter handling', () => {
       );
     });
 
+    it('should use the default of a required parameter that has an explicit `style`', async () => {
+      await assertCookies(
+        {
+          parameters: [
+            { name: 'a', in: 'cookie', required: true, style: 'form', explode: true, schema: { default: 'value' } },
+          ],
+        },
+        {},
+        [{ name: 'a', value: 'value' }],
+      );
+    });
+
     it('should set defaults from a `$ref` schema when required', async () => {
       const spec = Oas.init({
         paths: {
@@ -1127,6 +1163,18 @@ describe('parameter handling', () => {
       await assertHeaders(
         {
           parameters: [{ name: 'a', in: 'header', required: true, schema: { default: 'value' } }],
+        },
+        {},
+        [{ name: 'a', value: 'value' }],
+      );
+    });
+
+    it('should use the default of a required parameter that has an explicit `style`', async () => {
+      await assertHeaders(
+        {
+          parameters: [
+            { name: 'a', in: 'header', required: true, style: 'simple', explode: false, schema: { default: 'value' } },
+          ],
         },
         {},
         [{ name: 'a', value: 'value' }],

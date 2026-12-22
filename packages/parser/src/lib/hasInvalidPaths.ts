@@ -12,6 +12,5 @@ export function hasInvalidPaths(api: APIDocument): boolean {
     return false;
   }
 
-  // Return paths that do not start with a leading slash
-  return Object.keys(api.paths).some(path => !path.startsWith('/'));
+  return Object.keys(api.paths).some(path => !path.startsWith('/') && !path.startsWith('x-'));
 }

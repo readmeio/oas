@@ -145,7 +145,7 @@ export class OpenAPISpecificationValidator extends SpecificationValidator {
      */
     if (isOpenAPI31(this.api) || isOpenAPI32(this.api)) {
       if (
-        !Object.keys(this.api.paths || {}).length &&
+        !Object.keys(this.api.paths || {}).some(key => key.startsWith('/')) &&
         !Object.keys(this.api.webhooks || {}).length &&
         !Object.keys(this.api.components || {}).length
       ) {
@@ -185,6 +185,8 @@ export class OpenAPISpecificationValidator extends SpecificationValidator {
 
     containers.forEach(({ entries, name }) => {
       Object.keys(entries || {}).forEach(key => {
+        if (name === 'paths' && key.startsWith('x-')) return;
+
         const pathItem = entries?.[key];
         if (!this.isObject(pathItem)) {
           return;
