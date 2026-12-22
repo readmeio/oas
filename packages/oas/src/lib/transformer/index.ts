@@ -816,7 +816,12 @@ export class OpenAPITransformer {
       }
     };
 
-    Object.values(definition.paths || {}).forEach(walk);
+    Object.entries(definition.paths || {}).forEach(([path, pathItem]) => {
+      if (isPathName(path)) {
+        walk(pathItem);
+      }
+    });
+
     if (hasWebhooks(definition)) {
       Object.values(definition.webhooks).forEach(walk);
     }
