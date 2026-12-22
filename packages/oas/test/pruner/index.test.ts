@@ -21,10 +21,11 @@ expect.extend({ toBeAValidOpenAPIDefinition });
 
 describe('OpenAPIPruner', () => {
   it('removes paths and operations together with dependencies that are no longer reachable', async () => {
-    const definition = pruner as OpenAPIDocument;
+    const definition = structuredClone(pruner);
+    Object.assign(definition.paths, { 'x-defaults': { get: { tags: 'public' } } });
     const original = structuredClone(definition);
 
-    const pruned = OpenAPIPruner.init(definition)
+    const pruned = OpenAPIPruner.init(definition as OpenAPIDocument)
       .removeOperation('/PETS', 'POST')
       .removePath('/ADMIN')
       .removeOperation('/admin', 'get')
@@ -32,6 +33,7 @@ describe('OpenAPIPruner', () => {
 
     await expect(pruned).toBeAValidOpenAPIDefinition();
     expect(pruned.paths).toStrictEqual({
+      'x-defaults': { get: { tags: 'public' } },
       '/pets': {
         parameters: [{ $ref: '#/components/parameters/tenantId' }],
         get: expect.any(Object),
