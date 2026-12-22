@@ -247,6 +247,9 @@ export class OpenAPITransformer {
       );
     }
 
+    this.retainReferencedPathItemOperations();
+    this.retainSecuritySchemeRefs();
+
     // Remove any unused components.
     if ('components' in this.definition) {
       Object.keys(this.definition.components || {}).forEach(componentType => {
@@ -637,6 +640,77 @@ export class OpenAPITransformer {
       Object.keys(requirement).forEach(scheme => {
         this.retainSecurityScheme(scheme);
       });
+    });
+  }
+
+  /**
+   * Retain the tags and security schemes that are used by the operations on a Path Item that a
+   * `$ref` resolves to. Those operations are retained together with the `$ref`, but they are not
+   * operations of a path or webhook, so nothing else looks at them. A security requirement names
+   * its scheme and an operation names its tags, and neither is a `$ref` that would be followed.
+   *
+   * The Path Items are the ones that the remaining paths and webhooks `$ref`, every retained
+   * `#/components/pathItems` entry, and the ones that those `$ref` in turn.
+   */
+  private retainReferencedPathItemOperations(): void {
+    const visited = new Set<string>();
+    const retain = ($ref: string | null): void => {
+      if (!$ref?.startsWith('#/') || visited.has($ref)) {
+        return;
+      }
+
+      visited.add($ref);
+
+      const pathItem: unknown = jsonPointer.get(this.definition, $ref.substring(1));
+      if (!pathItem || typeof pathItem !== 'object') {
+        return;
+      }
+
+      listPathItemOperations(pathItem as PathItemObject, this.definition).forEach(({ operation }) => {
+        (operation.tags || []).forEach((tag: string) => {
+          this.usedTags.add(tag);
+        });
+
+        this.retainSecurityRequirements(operation.security);
+      });
+
+      if (isRef(pathItem)) {
+        retain(this.toRefString(pathItem));
+      }
+    };
+
+    const definition = this.definition;
+    const pathItems: unknown[] = Object.entries(definition.paths || {}).flatMap(([path, pathItem]) => {
+      return isPathName(path) ? [pathItem] : [];
+    });
+
+    if (hasWebhooks(definition)) {
+      pathItems.push(...Object.values(definition.webhooks));
+    }
+
+    pathItems.forEach(pathItem => {
+      if (isRef(pathItem)) {
+        retain(this.toRefString(pathItem));
+      }
+    });
+
+    Array.from(this.$refs).forEach($ref => {
+      if (/^#\/components\/pathItems\/[^/]+$/.test($ref)) {
+        retain($ref);
+      }
+    });
+  }
+
+  /**
+   * Retain what the retained security schemes reference, as a Security Scheme component can be a
+   * `$ref` to another one. A scheme is retained by the name that a security requirement gives it,
+   * and for some operations that happens after every other `$ref` has been followed.
+   */
+  private retainSecuritySchemeRefs(): void {
+    Array.from(this.$refs).forEach($ref => {
+      if ($ref.startsWith('#/components/securitySchemes/')) {
+        this.accumulateUsedRefs(this.definition, this.$refs, $ref);
+      }
     });
   }
 
