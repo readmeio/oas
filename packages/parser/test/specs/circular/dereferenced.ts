@@ -65,7 +65,7 @@ const dereferencedAPI = {
       title: 'pet',
     },
     thing: {
-      $ref: '#/paths/~1thing/get/responses/200/schema',
+      $ref: 'circular.yaml#/definitions/thing',
     },
     person: {
       title: 'person',

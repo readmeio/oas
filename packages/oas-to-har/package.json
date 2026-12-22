@@ -1,7 +1,7 @@
 {
   "name": "@readme/oas-to-har",
   "description": "Utility to transform an OAS operation into a HAR representation",
-  "version": "40.2.0",
+  "version": "40.2.2",
   "author": "Jon Ursenbach <jon@ursenba.ch>",
   "license": "ISC",
   "sideEffects": false,
@@ -49,8 +49,8 @@
   },
   "dependencies": {
     "@readme/data-urls": "^4.1.0",
-    "oas": "^40.2.0",
-    "qs": "^6.17.1",
+    "oas": "^40.2.2",
+    "qs": "^6.17.2",
     "remove-undefined-objects": "^9.0.2"
   },
   "devDependencies": {
