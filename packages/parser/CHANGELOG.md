@@ -1,5 +1,11 @@
 # @readme/openapi-parser
 
+## 12.0.3
+
+### Patch Changes
+
+- cb89314: Allow `x-*` extensions under `paths` without validating their contents as Path Items.
+
 ## 12.0.2
 
 ### Patch Changes

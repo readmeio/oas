@@ -1,5 +1,18 @@
 # @readme/oas-to-har
 
+## 40.2.3
+
+### Patch Changes
+
+- ea605e9: Fix `multipart/form-data` objects losing their field name when their `encoding` has a JSON `contentType`. A `metadata` object encoded as `application/json` was sent as one form field per property (`title=...`) instead of a single `metadata` field containing JSON.
+- 2c0e702: Fix the schema `default` of a required parameter being ignored when the parameter has an explicit `style`. `style: form` is already the default for query parameters, but writing it out in the API definition removed the parameter from the request.
+- Updated dependencies [d137449]
+- Updated dependencies [888f91c]
+- Updated dependencies [cb89314]
+- Updated dependencies [0f3e19e]
+- Updated dependencies [e9fd4d4]
+  - oas@40.2.3
+
 ## 40.2.2
 
 ### Patch Changes

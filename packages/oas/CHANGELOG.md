@@ -1,5 +1,29 @@
 # oas
 
+## 40.2.3
+
+### Patch Changes
+
+- d137449: Fix `oas/pruner` and `oas/reducer` removing the security schemes and tags that are used by the operations within a callback. This covers a callback that is written inline on an operation that remains and one in `components.callbacks` that remains, including the callbacks of the operations within them.
+- 888f91c: Fix `oas/pruner` and `oas/reducer` removing the security schemes and tags that are used by operations behind a Path Item `$ref`. When a path, webhook, or callback was a `$ref` to a Path Item, such as `#/components/pathItems/pets`, the operations on that Path Item were retained but the security schemes that they require and the tags that they have were removed as unused.
+  
+  A security scheme that is a `$ref` to another security scheme also keeps its target when the operation that requires it is behind a Path Item `$ref`, or is only retained by the reducer because it is referenced.
+- cb89314: Preserve `x-*` extensions directly under `components` and `paths` when reducing or pruning an OpenAPI definition.
+- 0f3e19e: Fix `oas/pruner` and `oas/reducer` removing things that are still in use, or failing, on some OpenAPI definitions:
+  
+  - A tag that an OpenAPI 3.2 tag still in use names as its `parent` is retained.
+  - A security scheme that an OpenAPI 3.2 security requirement identifies by URI, such as `#/components/securitySchemes/petAuth`, is retained.
+  - A schema that a discriminator names in `mapping`, or in an OpenAPI 3.2 `defaultMapping`, is retained.
+  - A `$ref` that addresses the definition through its OpenAPI 3.2 `$self` URI is treated like a local `$ref`.
+  - A `$ref` to another document, or to a `$anchor`, no longer throws `Invalid JSON pointer`. It is left as it is.
+  - Removing every webhook from a definition that has no `paths` leaves an empty `webhooks` object, rather than a definition with neither `paths` nor `webhooks`.
+- e9fd4d4: Fix two cases where `oas/pruner` and `oas/reducer` could return a definition with a `$ref` that no longer resolves:
+  
+  - Percent-encoded `$ref` pointers, such as `#/paths/~1pets~1%7Bid%7D/get`, were not recognized. A path, webhook, or component that was only referenced through one could be removed. The pruner now refuses those removals as it does for any other `$ref`, and both retain the components.
+  - Components and tags used by an operation declared next to a Path Item `$ref` were removed when a filter selected that operation, even though the operation itself is never removed because a referenced Path Item is retained intact.
+- Updated dependencies [cb89314]
+  - @readme/openapi-parser@12.0.3
+
 ## 40.2.2
 
 ### Patch Changes
