@@ -40,6 +40,7 @@ import {
   assignPathItemOperation,
   clonePathItem,
   findPathItemOperation,
+  isPathName,
   listPathItemOperations,
   removePathItemOperation,
 } from './lib/path-item-operations.js';
@@ -689,7 +690,7 @@ export default class Oas {
     }
 
     return this.collectOperations(
-      Object.keys(paths).filter(path => !path.startsWith('x-')),
+      Object.keys(paths).filter(isPathName),
       path => paths[path],
       (path, method, operation) => new Operation(this, path, method, operation),
     );
