@@ -516,7 +516,10 @@ export class OpenAPITransformer {
     };
 
     const definition = this.definition;
-    const pathItems: unknown[] = Object.values(definition.paths || {});
+    const pathItems: unknown[] = Object.entries(definition.paths || {}).flatMap(([path, pathItem]) => {
+      return isPathName(path) ? [pathItem] : [];
+    });
+
     if (hasWebhooks(definition)) {
       pathItems.push(...Object.values(definition.webhooks));
     }

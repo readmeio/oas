@@ -339,6 +339,19 @@ describe('OpenAPIPruner', () => {
       expect(pruned.tags).toStrictEqual([{ name: 'admin' }]);
     });
 
+    it('does not retain them for a Paths Object extension that is a `$ref`', () => {
+      const definition = definitionOf({
+        paths: { '/pets': { get: ok }, 'x-defaults': pets },
+        pathItems: { pets: { get: getPet } },
+      });
+
+      const pruned = OpenAPIPruner.init(definition).removePath('/admin').prune();
+
+      expect(Object.keys(pruned.paths || {})).toStrictEqual(['/pets', 'x-defaults']);
+      expect(pruned).not.toHaveProperty('components');
+      expect(pruned).not.toHaveProperty('tags');
+    });
+
     it('does not retain them for a Path Item component that nothing references', () => {
       const definition = definitionOf({ paths: { '/pets': { get: ok } }, pathItems: { pets: { get: getPet } } });
 
