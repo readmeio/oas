@@ -356,6 +356,8 @@ export interface SchemaObject {
   const?: unknown;
   contains?: SchemaObject | boolean;
   default?: unknown;
+  /** JSON Schema draft-04 definitions. `$ref`s into them still resolve. */
+  definitions?: Record<string, SchemaObject>;
   dependencies?: Record<string, SchemaObject | boolean | string[]>;
   deprecated?: boolean;
   description?: string;
