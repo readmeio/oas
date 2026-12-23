@@ -1,5 +1,11 @@
 # oas
 
+## 40.2.4
+
+### Patch Changes
+
+- f8dab46: Add the JSON Schema draft-04 `definitions` keyword to the `SchemaObject` type in `oas/types`.
+
 ## 40.2.3
 
 ### Patch Changes
