@@ -140,19 +140,29 @@ function stylizeValue(value: unknown, parameter: ParameterObject) {
     explode = true;
   }
 
-  return stylize({
+  const serialized = stylize({
     location: parameter.in as StylizerConfig['location'],
     value: finalValue,
     key: parameter.name,
     style: style as StylizerConfig['style'],
     explode,
     /**
-     * @todo this parameter is optional to stylize. It defaults to false, and can accept falsy, truthy, or "unsafe".
-     *  I do not know if it is correct for query to use this. See style-serializer for more info
+     * Header values must not be percent-encoded. Query (and cookie/path) still escape reserved
+     * characters. `stylize` also accepts falsy, truthy, or `"unsafe"` for `escape`.
+     *
+     * @see {@link https://spec.openapis.org/oas/v3.1.2.html#fixed-fields-for-use-with-schema}
+     * @see {@link https://spec.openapis.org/oas/v3.1.2.html#percent-encoding-and-cookies}
      */
-    escape: true,
+    escape: parameter.in !== 'header',
     ...(parameter.in === 'query' ? { isAllowedReserved: parameter.allowReserved || false } : {}),
   });
+
+  // `simple` serialization of `{}` or `[]` is an empty string; omit the header instead of sending it.
+  if (parameter.in === 'header' && (serialized === '' || serialized === undefined)) {
+    return;
+  }
+
+  return serialized;
 }
 
 function handleDeepObject(value: any, parameter: ParameterObject) {

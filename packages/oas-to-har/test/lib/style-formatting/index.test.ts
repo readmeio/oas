@@ -1480,13 +1480,33 @@ describe('style formatting', () => {
         ]);
       });
 
-      it('should encode array members the same as an explicit simple style', async () => {
-        await assertHeaders(paramNoStyle, { header: { color: ['a b', 'c'] } }, [{ name: 'color', value: 'a%20b,c' }]);
-        await assertHeaders(paramNoExplode, { header: { color: ['a b', 'c'] } }, [{ name: 'color', value: 'a%20b,c' }]);
+      it('should not percent-encode array members', async () => {
+        await assertHeaders(paramNoStyle, { header: { color: ['a b', 'c'] } }, [{ name: 'color', value: 'a b,c' }]);
+        await assertHeaders(paramNoExplode, { header: { color: ['a b', 'c'] } }, [{ name: 'color', value: 'a b,c' }]);
       });
 
       it('should not encode primitive values', async () => {
         await assertHeaders(paramNoStyle, { header: { color: 'a b/c' } }, [{ name: 'color', value: 'a b/c' }]);
+      });
+
+      it('should not percent-encode object member values', async () => {
+        await assertHeaders(paramNoStyle, { header: { color: { R: 'hello world' } } }, [
+          { name: 'color', value: 'R,hello world' },
+        ]);
+      });
+
+      it('should omit undefined object members', async () => {
+        await assertHeaders(paramNoStyle, { header: { color: { a: 'x', b: undefined } } }, [
+          { name: 'color', value: 'a,x' },
+        ]);
+      });
+
+      it('should omit empty array items', async () => {
+        await assertHeaders(paramNoStyle, { header: { color: ['a', '', 'b'] } }, [{ name: 'color', value: 'a,b' }]);
+      });
+
+      it('should omit empty objects', async () => {
+        await assertHeaders(paramNoStyle, { header: { color: {} } }, []);
       });
     });
 

@@ -90,7 +90,7 @@ export interface StylizerConfig {
   explode?: boolean;
   isAllowedReserved?: boolean;
   key: string;
-  location: 'body' | 'query';
+  location: 'body' | 'cookie' | 'header' | 'path' | 'query';
   style: 'deepObject' | 'form' | 'label' | 'matrix' | 'pipeDelimited' | 'simple' | 'spaceDelimited';
   value: any;
 }
@@ -123,6 +123,9 @@ function encodeArray({
   escape,
   isAllowedReserved = false,
 }: Omit<StylizerConfig, 'value'> & { value: string[] }) {
+  // Empty slots in a header array would otherwise serialize as extra commas (`a,,b`).
+  const items = location === 'header' ? value.filter(item => item !== '' && item !== undefined) : value;
+
   const valueEncoder = (str: string) => {
     // Handle null values explicitly to prevent join() from converting to empty string
     if (str === null) {
@@ -144,14 +147,14 @@ function encodeArray({
      * `["blue","black","brown"]` → `blue,black,brown`
      */
     case 'simple':
-      return value.map(val => valueEncoder(val)).join(',');
+      return items.map(val => valueEncoder(val)).join(',');
 
     /**
      * @example <caption>`style: label`</caption>
      * `["blue","black","brown"]` → `.blue.black.brown`
      */
     case 'label':
-      return `.${value.map(val => valueEncoder(val)).join('.')}`;
+      return `.${items.map(val => valueEncoder(val)).join('.')}`;
 
     /**
      * @example <caption>`style: matrix` + `explode: true`</caption>
@@ -161,7 +164,7 @@ function encodeArray({
      * `["blue","black","brown"]` → `;color=blue,black,brown	`
      */
     case 'matrix':
-      return value
+      return items
         .map(val => valueEncoder(val))
         .reduce((prev, curr) => {
           if (!prev || explode) {
@@ -178,21 +181,21 @@ function encodeArray({
      * `["blue","black","brown"]` → `color=blue,black,brown`
      */
     case 'form':
-      return value.map(val => valueEncoder(val)).join(explode ? `&${key}=` : ',');
+      return items.map(val => valueEncoder(val)).join(explode ? `&${key}=` : ',');
 
     /**
      * @example <caption>`style: spaceDelimited`</caption>
      * `["blue","black","brown"]` → `blue%20black%20brown`
      */
     case 'spaceDelimited':
-      return value.map(val => valueEncoder(val)).join(` ${explode ? `${key}=` : ''}`);
+      return items.map(val => valueEncoder(val)).join(` ${explode ? `${key}=` : ''}`);
 
     /**
      * @example <caption>`style: pipeDelimited`</caption>
      * `["blue","black","brown"]` → `blue|black|brown`
      */
     case 'pipeDelimited':
-      return value.map(val => valueEncoder(val)).join(`|${explode ? `${key}=` : ''}`);
+      return items.map(val => valueEncoder(val)).join(`|${explode ? `${key}=` : ''}`);
 
     default:
     // no-op
@@ -212,7 +215,7 @@ function encodeObject({ location, key, value, style, explode, escape, isAllowedR
       isAllowedReserved,
     });
 
-  const valueKeys = Object.keys(value);
+  const valueKeys = Object.keys(value).filter(curr => value[curr] !== undefined);
 
   switch (style) {
     /**
