@@ -1,5 +1,11 @@
 # @readme/oas-to-har
 
+## 40.2.5
+
+### Patch Changes
+
+- 92ba306: Do not percent-encode schema-based header parameters, and omit empty objects, empty array items, and `undefined` object members from `simple` header serialization. URI percent-encoding was never intended for headers.
+
 ## 40.2.3
 
 ### Patch Changes
