@@ -376,11 +376,13 @@ export default function oasToHar(
 
   const parameters = operation.getParameters();
 
-  har.url = har.url.replace(/{([-_a-zA-Z0-9[\]]+)}/g, (full, key) => {
+  har.url = har.url.replace(/{([-_.a-zA-Z0-9[\]]+)}/g, (full, key) => {
     if (!operation || !parameters) return key; // No path params at all
 
-    // Find the path parameter or set a default value if it does not exist
-    const parameter = parameters.find(param => param.name === key) || ({ name: key } as ParameterObject);
+    // Find the path parameter or set a default value if it does not exist. Parameters are unique by
+    // name **and** location, so a query parameter can share its name.
+    const parameter =
+      parameters.find(param => param.in === 'path' && param.name === key) || ({ name: key } as ParameterObject);
 
     // The library that handles our style processing already encodes uri elements. For everything
     // else we need to handle it here.

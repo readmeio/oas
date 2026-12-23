@@ -14,6 +14,19 @@ import commonParameters from './__datasets__/common-parameters.json' with { type
 // oxlint-disable-next-line vitest/require-hook
 expect.extend({ toBeAValidHAR });
 
+// Path-level parameters come after the ones on the operation, so the query param is found first.
+const specWithSharedParamName = (pathParam: Partial<ParameterObject>) =>
+  Oas.init({
+    paths: {
+      '/users/{id}': {
+        parameters: [{ name: 'id', in: 'path', required: true, ...pathParam }],
+        get: {
+          parameters: [{ name: 'id', in: 'query', schema: { type: 'string' } }],
+        },
+      },
+    },
+  });
+
 function specFor(openapi: string, parameter: ParameterObject, path = '/anything/documents/search') {
   return Oas.init({
     openapi,
@@ -353,6 +366,48 @@ describe('parameter handling', () => {
   });
 
   describe('path', () => {
+    it('should replace path params that have a `.` in their name', () => {
+      const spec = Oas.init({
+        paths: {
+          '/users/{user.id}/posts/{post.id}': {
+            get: {
+              parameters: [
+                { name: 'user.id', in: 'path', required: true, schema: { type: 'string' } },
+                { name: 'post.id', in: 'path', required: true, schema: { type: 'string' } },
+              ],
+            },
+          },
+        },
+      });
+
+      const operation = spec.operation('/users/{user.id}/posts/{post.id}', 'get');
+
+      expect(oasToHar(spec, operation, { path: { 'user.id': 'a b', 'post.id': 42 } }).log.entries[0].request.url).toBe(
+        'https://example.com/users/a%20b/posts/42',
+      );
+      expect(oasToHar(spec, operation).log.entries[0].request.url).toBe(
+        'https://example.com/users/user.id/posts/post.id',
+      );
+    });
+
+    describe('when a query param has the same name', () => {
+      it('should use the default of the path param', () => {
+        const spec = specWithSharedParamName({ schema: { type: 'string', default: 'me' } });
+
+        expect(oasToHar(spec, spec.operation('/users/{id}', 'get')).log.entries[0].request.url).toBe(
+          'https://example.com/users/me',
+        );
+      });
+
+      it('should use the style of the path param', () => {
+        const spec = specWithSharedParamName({ style: 'label', schema: { type: 'string' } });
+        const har = oasToHar(spec, spec.operation('/users/{id}', 'get'), { path: { id: '42' }, query: { id: '7' } });
+
+        expect(har.log.entries[0].request.url).toBe('https://example.com/users/.42');
+        expect(har.log.entries[0].request.queryString).toStrictEqual([{ name: 'id', value: '7' }]);
+      });
+    });
+
     it('should pass through unknown path params', () => {
       const spec = Oas.init({
         paths: {
