@@ -151,7 +151,7 @@ function stylizeValue(value: unknown, parameter: ParameterObject) {
      * characters. `stylize` also accepts falsy, truthy, or `"unsafe"` for `escape`.
      *
      * @see {@link https://spec.openapis.org/oas/v3.1.2.html#fixed-fields-for-use-with-schema}
-     * @see {@link https://spec.openapis.org/oas/v3.1.2.html#percent-encoding-and-form-style-parameters}
+     * @see {@link https://spec.openapis.org/oas/v3.1.2.html#percent-encoding-and-cookies}
      */
     escape: parameter.in !== 'header',
     ...(parameter.in === 'query' ? { isAllowedReserved: parameter.allowReserved || false } : {}),
