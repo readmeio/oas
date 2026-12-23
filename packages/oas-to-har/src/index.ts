@@ -134,8 +134,9 @@ function formatter(
     // Query params should always be formatted, even if they don't have a `style` serialization
     // configured. Content-based header params also need formatting to properly serialize values
     // (e.g. JSON.stringify objects) instead of passing raw objects through. Schema-based header
-    // params with array or object values are formatted with the default `simple` style, but
-    // primitive values are NOT formatted as this would incorrectly URL-encode them.
+    // params with array or object values are formatted with the default `simple` style. Primitive
+    // header values skip formatting so they are not URL-encoded, and `simple` header serialization
+    // itself does not percent-encode members.
     if (type === 'query' || (type === 'header' && (param.content || (typeof value === 'object' && value !== null)))) {
       return formatStyle(value, param);
     }
