@@ -34,15 +34,12 @@ function removeUndefinedForPath(value: any) {
   if (Array.isArray(finalValue)) {
     finalValue = finalValue.filter(val => val !== undefined);
 
-    if (finalValue.length === 0) {
-      finalValue = '';
-    }
+    return finalValue.length === 0 ? '' : finalValue;
   }
 
-  if (typeof finalValue === 'object') {
-    Object.keys(finalValue).forEach(key => {
-      finalValue[key] = finalValue[key] === undefined ? '' : finalValue[key];
-    });
+  if (typeof finalValue === 'object' && finalValue !== null) {
+    // This is a copy because the object belongs to the caller.
+    return Object.fromEntries(Object.entries(finalValue).map(([key, val]) => [key, val === undefined ? '' : val]));
   }
 
   return finalValue;
@@ -65,8 +62,9 @@ function stylizeValue(value: unknown, parameter: ParameterObject) {
   }
 
   // Every style that adds their style to empty values should use emptystring for path parameters
-  // instead of undefined to avoid the string `undefined`.
-  if (parameter.in === 'path') {
+  // instead of undefined to avoid the string `undefined`. A `content` type has its own rules for
+  // undefined values, like JSON leaving them out.
+  if (parameter.in === 'path' && !parameter.content) {
     finalValue = removeUndefinedForPath(finalValue);
   }
 
@@ -88,7 +86,7 @@ function stylizeValue(value: unknown, parameter: ParameterObject) {
    *
    * @see {@link https://swagger.io/docs/specification/v3_0/describing-parameters/#schema-vs-content}
    */
-  if (parameter.content && (parameter.in === 'query' || parameter.in === 'header')) {
+  if (parameter.content && ['header', 'path', 'query'].includes(parameter.in)) {
     const contentType = getParameterContentType(parameter);
     if (!contentType) {
       return;
@@ -104,7 +102,7 @@ function stylizeValue(value: unknown, parameter: ParameterObject) {
       serialized = String(value);
     }
 
-    return parameter.in === 'query' ? encodeURIComponent(serialized) : serialized;
+    return parameter.in === 'header' ? serialized : encodeURIComponent(serialized);
   }
 
   /**

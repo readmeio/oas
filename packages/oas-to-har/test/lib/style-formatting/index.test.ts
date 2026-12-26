@@ -478,6 +478,10 @@ describe('style formatting', () => {
         );
       });
 
+      it('should support a `null` value for simple path styles', async () => {
+        await assertSimplePath(paramNoExplode, { path: { color: null } }, 'https://example.com/style-path/null');
+      });
+
       it('should not drop falsy array items for simple path styles', async () => {
         await assertSimplePath(
           paramNoExplode,
@@ -500,6 +504,58 @@ describe('style formatting', () => {
           { path: { color: objectInput } },
           `https://example.com/style-path/R${equals}100${comma}G${equals}200${comma}B${equals}150`,
         );
+      });
+    });
+
+    describe('without an explicit `style`', () => {
+      const paramNoStyle = { parameters: [{ name: 'color', in: 'path', required: true }] };
+      const paramNoStyleExplode = { parameters: [{ name: 'color', in: 'path', required: true, explode: true }] };
+
+      it.each([
+        ['arrays', paramNoStyle, arrayInput, 'blue,black,brown'],
+        ['array items with special characters', paramNoStyle, ['a b', 'c,d', 'e/f'], 'a%20b,c%2Cd,e%2Ff'],
+        ['non exploded objects', paramNoStyle, objectInput, 'R,100,G,200,B,150'],
+        ['exploded objects', paramNoStyleExplode, objectInput, 'R=100,G=200,B=150'],
+      ])('should default to simple style for %s', async (_, operation, color, expected) => {
+        await assertSimplePath(operation, { path: { color } }, `https://example.com/style-path/${expected}`);
+      });
+
+      it('should encode primitive values', async () => {
+        await assertSimplePath(paramNoStyle, { path: { color: 'a b/c' } }, 'https://example.com/style-path/a%20b%2Fc');
+        await assertSimplePath(paramNoStyle, { path: { color: 0 } }, 'https://example.com/style-path/0');
+      });
+
+      it('should use the default of a required array parameter', async () => {
+        await assertSimplePath(
+          {
+            parameters: [{ name: 'color', in: 'path', required: true, schema: { type: 'array', default: ['a', 'b'] } }],
+          },
+          {},
+          'https://example.com/style-path/a,b',
+        );
+      });
+
+      it('should serialize objects of parameters with JSON `content` as JSON', async () => {
+        await assertSimplePath(
+          { parameters: [{ name: 'color', in: 'path', required: true, content: { 'application/json': {} } }] },
+          { path: { color: { R: 100 } } },
+          'https://example.com/style-path/%7B%22R%22%3A100%7D',
+        );
+      });
+
+      it.each([
+        ['parameters with JSON `content`', { content: { 'application/json': {} } }, '%7B%22R%22%3A100%7D'],
+        ['parameters without a style', {}, 'R,100,G,'],
+      ])('should not change the values that were passed in for %s', async (_, parameter, expected) => {
+        const color = { R: 100, G: undefined };
+
+        await assertSimplePath(
+          { parameters: [{ name: 'color', in: 'path', required: true, ...parameter }] },
+          { path: { color } },
+          `https://example.com/style-path/${expected}`,
+        );
+
+        expect(color).toStrictEqual({ R: 100, G: undefined });
       });
     });
   });
