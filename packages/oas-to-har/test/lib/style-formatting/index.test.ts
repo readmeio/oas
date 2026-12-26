@@ -478,6 +478,10 @@ describe('style formatting', () => {
         );
       });
 
+      it('should support a `null` value for simple path styles', async () => {
+        await assertSimplePath(paramNoExplode, { path: { color: null } }, 'https://example.com/style-path/null');
+      });
+
       it('should not drop falsy array items for simple path styles', async () => {
         await assertSimplePath(
           paramNoExplode,
@@ -537,6 +541,21 @@ describe('style formatting', () => {
           { path: { color: { R: 100 } } },
           'https://example.com/style-path/%7B%22R%22%3A100%7D',
         );
+      });
+
+      it.each([
+        ['parameters with JSON `content`', { content: { 'application/json': {} } }, '%7B%22R%22%3A100%7D'],
+        ['parameters without a style', {}, 'R,100,G,'],
+      ])('should not change the values that were passed in for %s', async (_, parameter, expected) => {
+        const color = { R: 100, G: undefined };
+
+        await assertSimplePath(
+          { parameters: [{ name: 'color', in: 'path', required: true, ...parameter }] },
+          { path: { color } },
+          `https://example.com/style-path/${expected}`,
+        );
+
+        expect(color).toStrictEqual({ R: 100, G: undefined });
       });
     });
   });
