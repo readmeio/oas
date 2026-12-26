@@ -100,11 +100,19 @@ function formatter(
     return formatStyle(value, param);
   }
 
-  // Path params still need a placeholder when we have no supplied value and no usable default
-  // (including required params whose schema has no `default`). Otherwise the URL becomes
-  // `https://example.com/undefined`.
-  if (value === undefined && type === 'path') {
-    return param.name;
+  if (type === 'path') {
+    // Path params still need a placeholder when we have no supplied value and no usable default
+    // (including required params whose schema has no `default`). Otherwise the URL becomes
+    // `https://example.com/undefined`.
+    if (value === undefined) {
+      return encodeURIComponent(param.name);
+    }
+
+    // Arrays and objects are formatted with the default `simple` style, which encodes each item on
+    // its own and keeps the delimiters between them.
+    return typeof value === 'object' && value !== null
+      ? formatStyle(value, { ...param, in: 'path' })
+      : encodeURIComponent(String(value));
   }
 
   // Handle file uploads. Specifically arrays of file uploads which need to be formatted very
@@ -382,12 +390,7 @@ export default function oasToHar(
     // Find the path parameter or set a default value if it does not exist
     const parameter = parameters.find(param => param.name === key) || ({ name: key } as ParameterObject);
 
-    // The library that handles our style processing already encodes uri elements. For everything
-    // else we need to handle it here.
-    if (!parameter.style) {
-      return encodeURIComponent(formatter(formData, parameter, 'path', false, oas.api));
-    }
-
+    // The formatter already encodes path values.
     return formatter(formData, parameter, 'path', false, oas.api);
   });
 

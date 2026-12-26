@@ -88,7 +88,7 @@ function stylizeValue(value: unknown, parameter: ParameterObject) {
    *
    * @see {@link https://swagger.io/docs/specification/v3_0/describing-parameters/#schema-vs-content}
    */
-  if (parameter.content && (parameter.in === 'query' || parameter.in === 'header')) {
+  if (parameter.content && ['header', 'path', 'query'].includes(parameter.in)) {
     const contentType = getParameterContentType(parameter);
     if (!contentType) {
       return;
@@ -104,7 +104,7 @@ function stylizeValue(value: unknown, parameter: ParameterObject) {
       serialized = String(value);
     }
 
-    return parameter.in === 'query' ? encodeURIComponent(serialized) : serialized;
+    return parameter.in === 'header' ? serialized : encodeURIComponent(serialized);
   }
 
   /**
