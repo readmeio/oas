@@ -925,6 +925,29 @@ describe('style formatting', () => {
         ]);
       });
 
+      it('should keep empty strings in exploded deepObject input', async () => {
+        await assertDeepObjectStyle(paramExplode, { query: { color: { name: '', age: null, child: { name: '' } } } }, [
+          { name: 'color[name]', value: '' },
+          { name: 'color[age]', value: 'null' },
+          { name: 'color[child][name]', value: '' },
+        ]);
+      });
+
+      it('should not cut off already encoded deepObject values that contain `&` or `=`', async () => {
+        await assertDeepObjectStyle(paramExplode, { query: { color: { url: 'https://example.com/?a=b%20c&d=e' } } }, [
+          { name: 'color[url]', value: 'https://example.com/?a=b%20c&d=e' },
+        ]);
+      });
+
+      it('should not cut off deepObject values that contain `&` or `=` with `allowReserved`', async () => {
+        const paramAllowReserved = { parameters: [{ ...paramExplode.parameters[0], allowReserved: true }] };
+
+        await assertDeepObjectStyle(paramAllowReserved, { query: { color: { q: 'status=open', r: 'a&b' } } }, [
+          { name: 'color[q]', value: 'status=open' },
+          { name: 'color[r]', value: 'a&b' },
+        ]);
+      });
+
       it('should support `deepObject` with arrays of objects', async () => {
         await assertDeepObjectStyle(
           arrayParamExplode,
