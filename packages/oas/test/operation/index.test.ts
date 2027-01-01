@@ -1278,6 +1278,84 @@ describe('#getHeaders()', () => {
     });
   });
 
+  it('should include common header parameters from the path item, including `$ref` parameters', () => {
+    const oas = Oas.init({
+      openapi: '3.1.0',
+      info: { title: 'common header params', version: '1.0.0' },
+      paths: {
+        '/pets': {
+          parameters: [
+            { name: 'X-Trace-Id', in: 'header', schema: { type: 'string' } },
+            { $ref: '#/components/parameters/tenantHeader' },
+            { name: 'limit', in: 'query', schema: { type: 'integer' } },
+          ],
+          get: {
+            responses: { 200: { description: 'OK' } },
+          },
+        },
+      },
+      components: {
+        parameters: {
+          tenantHeader: {
+            name: 'X-Tenant-Id',
+            in: 'header',
+            schema: { type: 'string' },
+          },
+        },
+      },
+    });
+
+    expect(oas.operation('/pets', 'get').getHeaders()).toStrictEqual({
+      request: ['X-Trace-Id', 'X-Tenant-Id'],
+      response: [],
+    });
+  });
+
+  it('should only list a header once when declared on both the path item and the operation', () => {
+    const oas = Oas.init({
+      openapi: '3.1.0',
+      info: { title: 'duplicate header params', version: '1.0.0' },
+      paths: {
+        '/pets': {
+          parameters: [
+            { name: 'X-Request-Id', in: 'header', schema: { type: 'string' } },
+            { name: 'X-Common-Only', in: 'header', schema: { type: 'string' } },
+          ],
+          get: {
+            parameters: [{ name: 'X-Request-Id', in: 'header', required: true, schema: { type: 'string' } }],
+            responses: { 200: { description: 'OK' } },
+          },
+        },
+      },
+    });
+
+    expect(oas.operation('/pets', 'get').getHeaders()).toStrictEqual({
+      request: ['X-Request-Id', 'X-Common-Only'],
+      response: [],
+    });
+  });
+
+  it('should include common header parameters from a webhook path item', () => {
+    const oas = Oas.init({
+      openapi: '3.1.0',
+      info: { title: 'webhook header params', version: '1.0.0' },
+      paths: {},
+      webhooks: {
+        newPet: {
+          parameters: [{ name: 'X-Hook-Secret', in: 'header', schema: { type: 'string' } }],
+          post: {
+            responses: { 200: { description: 'OK' } },
+          },
+        },
+      },
+    });
+
+    expect(oas.operation('newPet', 'post', { isWebhook: true }).getHeaders()).toStrictEqual({
+      request: ['X-Hook-Secret'],
+      response: [],
+    });
+  });
+
   it('should not fail if there are no responses', () => {
     const operation = oas31NoResponses.operation('/pet/{petId}', 'delete');
 
