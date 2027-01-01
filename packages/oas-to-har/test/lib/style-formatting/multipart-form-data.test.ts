@@ -387,6 +387,13 @@ describe('multipart/form-data parameters', () => {
       ]);
     });
 
+    it('should keep empty strings in nested objects', async () => {
+      await assertDeepObjectStyle(bodyExplode, { body: { object: { name: '', age: null } } }, [
+        { name: 'object[name]', value: '' },
+        { name: 'object[age]', value: 'null' },
+      ]);
+    });
+
     it('should support deepObject styles for nested objects past 1 level depth', async () => {
       await assertDeepObjectStyle(bodyExplode, { body: { object: objectNestedObject } }, [
         { name: 'object[id]', value: 'someID' },

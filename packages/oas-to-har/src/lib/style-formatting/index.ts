@@ -166,34 +166,35 @@ function stylizeValue(value: unknown, parameter: ParameterObject) {
 }
 
 function handleDeepObject(value: any, parameter: ParameterObject) {
-  return qs
-    .stringify(value, {
-      encoder(str, defaultEncoder, charset, type) {
-        if (type === 'key') {
-          // `str` will be here as `dog[treats][0]` but because the `qs` library doesn't have any
-          // awareness of our OpenAPI parameters we need to rewrite it to slap the `parameter.name`
-          // to the top, like `pets[dog][treats][0]`.
-          const prefixedKey = str
-            .split(/[[\]]/g)
-            .filter(Boolean)
-            .map((k: string) => `[${k}]`)
-            .join('');
+  // The query string that `qs` builds isn't used because its values can't always be told apart again:
+  // `&` and `=` are left as they are with `allowReserved` or in a value that is already encoded.
+  const entries: { label: string; value: string | null }[] = [];
 
-          return `${parameter.name}${prefixedKey}`;
-        } else if (type === 'value') {
-          return stylizeValue(str, parameter);
-        }
-      },
-    })
-    .split('&')
-    .map(item => {
-      const split = item.split('=');
-      return {
-        label: split[0],
-        // `qs` will coerce null values into being `undefined` string but we want to preserve them.
-        value: split[1] === 'undefined' ? null : split[1],
-      };
-    });
+  qs.stringify(value, {
+    // With this `qs` encodes only the key of a `null`. Otherwise it would be an empty string.
+    strictNullHandling: true,
+    encoder(str, defaultEncoder, charset, type) {
+      if (type === 'key') {
+        // `str` will be here as `dog[treats][0]` but because the `qs` library doesn't have any
+        // awareness of our OpenAPI parameters we need to rewrite it to slap the `parameter.name`
+        // to the top, like `pets[dog][treats][0]`.
+        const prefixedKey = str
+          .split(/[[\]]/g)
+          .filter(Boolean)
+          .map((k: string) => `[${k}]`)
+          .join('');
+
+        entries.push({ label: `${parameter.name}${prefixedKey}`, value: null });
+      } else {
+        // `stylizeValue` leaves out a parameter that is empty, but this is only one of its properties.
+        entries[entries.length - 1].value = str === '' ? '' : String(stylizeValue(str, parameter));
+      }
+
+      return str;
+    },
+  });
+
+  return entries;
 }
 
 // Explode is handled on its own, because style-serializer doesn't return what we expect for proper
