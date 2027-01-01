@@ -461,23 +461,11 @@ export class Operation {
       this.headers.request.push('Cookie');
     }
 
-    if (this.schema.parameters) {
-      this.headers.request = this.headers.request.concat(
-        this.schema.parameters
-          .map(p => {
-            let param = p;
-            if (isRef(param)) {
-              param = dereferenceRef(param, this.api);
-              if (!param || isRef(param)) return;
-            }
-
-            if (param.in && param.in === 'header') return param.name;
-            // oxlint-disable-next-line no-useless-return
-            return;
-          })
-          .filter((item): item is string => item !== undefined),
-      );
-    }
+    this.headers.request = this.headers.request.concat(
+      this.getParameters()
+        .filter(p => p.in === 'header')
+        .map(p => p.name),
+    );
 
     if (this.schema.responses) {
       this.headers.response = Object.keys(this.schema.responses)
